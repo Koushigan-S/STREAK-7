@@ -16,24 +16,28 @@ import { updateFavicon } from './themeUtils';
 function App() {
   const [currentView, setCurrentView] = useState<ViewType>('intro');
   const [userName, setUserName] = useState<string>('');
+  const [authResolved, setAuthResolved] = useState<boolean>(false);
 
   useEffect(() => {
     const savedPalette = localStorage.getItem('streak7_theme_palette') || 'naruto';
     document.documentElement.setAttribute('data-theme', savedPalette);
     updateFavicon(savedPalette);
 
-    // Listen for Firebase Auth state changes
+    // Single application-level Auth listener
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
         setUserName(user.displayName || user.email?.split('@')[0] || 'User');
-        setCurrentView((prev) => (prev === 'signin' || prev === 'intro' ? 'dashboard' : prev));
+      } else {
+        setUserName('');
       }
+      setAuthResolved(true);
     });
+
     return () => unsubscribe();
   }, []);
 
   useEffect(() => {
-    // Transition to signin after animation completes (approx 3.5 seconds)
+    // Transition from intro screen after animation completes and auth state resolves
     if (currentView === 'intro') {
       const timer = setTimeout(() => {
         if (auth.currentUser) {
@@ -44,7 +48,7 @@ function App() {
       }, 3500);
       return () => clearTimeout(timer);
     }
-  }, [currentView]);
+  }, [currentView, authResolved]);
 
   const handleNavigate = (view: ViewType, data: NavigateData = {}) => {
     if (data.name) {

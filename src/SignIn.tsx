@@ -1,5 +1,5 @@
-import { useState, useEffect, FC } from 'react';
-import { signInWithPopup, signInWithRedirect, getRedirectResult } from 'firebase/auth';
+import { useState, FC } from 'react';
+import { signInWithPopup } from 'firebase/auth';
 import { auth, googleProvider } from './firebase';
 import GlowCard from './GlowCard';
 import './Auth.css';
@@ -14,61 +14,36 @@ const SignIn: FC<SignInProps> = ({ onNavigate }) => {
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
 
-  useEffect(() => {
-    // Process redirect result if returning from a mobile redirect sign-in
-    getRedirectResult(auth)
-      .then((result) => {
-        if (result?.user) {
-          const user = result.user;
-          onNavigate('dashboard', { name: user.displayName || user.email?.split('@')[0] || 'User' });
-        }
-      })
-      .catch((err: unknown) => {
-        const error = err as { code?: string; message?: string };
-        console.error('Redirect Result Error:', error);
-        if (error.code && error.code !== 'auth/popup-closed-by-user') {
-          setErrorMsg(error.message || 'Google sign-in failed.');
-        }
-      });
-  }, [onNavigate]);
-
   const handleGoogleSignIn = async () => {
     setErrorMsg('');
     setLoading(true);
-    
-    // Check if user is on a mobile browser where popups get blocked or fail
-    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth <= 768;
 
     try {
-      if (isMobile) {
-        await signInWithRedirect(auth, googleProvider);
-      } else {
-        try {
-          const result = await signInWithPopup(auth, googleProvider);
-          const user = result.user;
-          onNavigate('dashboard', { name: user.displayName || user.email?.split('@')[0] || 'User' });
-        } catch (popupErr: unknown) {
-          const pError = popupErr as { code?: string; message?: string };
-          if (
-            pError.code === 'auth/popup-blocked' ||
-            pError.code === 'auth/popup-closed-by-user' ||
-            pError.code === 'auth/operation-not-supported-in-this-environment'
-          ) {
-            await signInWithRedirect(auth, googleProvider);
-          } else {
-            throw popupErr;
-          }
-        }
-      }
+      const result = await signInWithPopup(auth, googleProvider);
+      const user = result.user;
+      console.log('Google sign-in successful:', user.uid);
+      onNavigate('dashboard', { name: user.displayName || user.email?.split('@')[0] || 'User' });
     } catch (err: unknown) {
       const error = err as { code?: string; message?: string };
-      console.error('Google Sign-In Error:', error);
-      if (error.code === 'auth/unauthorized-domain') {
-        setErrorMsg('Domain not authorized in Firebase Console (add host under Auth Authorized Domains).');
+      console.error('Google sign-in failed:', error);
+
+      if (error.code === 'auth/popup-closed-by-user') {
+        // User intentionally closed Google login popup; no error message needed
+        return;
+      } else if (error.code === 'auth/popup-blocked') {
+        setErrorMsg('The browser blocked the sign-in popup. Please allow popups for this site and try again.');
+      } else if (error.code === 'auth/cancelled-popup-request') {
+        setErrorMsg('Sign-in request was cancelled.');
+      } else if (error.code === 'auth/network-request-failed') {
+        setErrorMsg('Network connection failed. Please check your internet connection.');
+      } else if (error.code === 'auth/account-exists-with-different-credential') {
+        setErrorMsg('An account already exists with the same email address using a different sign-in method.');
+      } else if (error.code === 'auth/unauthorized-domain') {
+        setErrorMsg('Domain not authorized for Google Sign-In in Firebase Console.');
       } else if (error.code === 'auth/invalid-api-key') {
         setErrorMsg('Please configure your Firebase credentials in .env file.');
-      } else if (error.code !== 'auth/popup-closed-by-user') {
-        setErrorMsg(error.message || 'Google sign-in failed.');
+      } else {
+        setErrorMsg(error.message || 'Google sign-in failed. Please try again.');
       }
     } finally {
       setLoading(false);
@@ -79,7 +54,11 @@ const SignIn: FC<SignInProps> = ({ onNavigate }) => {
     <div className="signin-container">
       <GlowCard>
         <div className="signin-header">
-          <img src={getCreatureImage()} alt="Streak 7 Mascot" style={{ width: '80px', height: '80px', borderRadius: '18px', marginBottom: '0.75rem', filter: 'drop-shadow(0 8px 24px var(--glow-color-1))', objectFit: 'contain' }} />
+          <img 
+            src={getCreatureImage()} 
+            alt="Streak 7 Mascot" 
+            style={{ width: '80px', height: '80px', borderRadius: '18px', marginBottom: '0.75rem', filter: 'drop-shadow(0 8px 24px var(--glow-color-1))', objectFit: 'contain' }} 
+          />
           <h1 className="signin-logo">STREAK 7</h1>
           <div className="signin-logo-underline"></div>
         </div>
