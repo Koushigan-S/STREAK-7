@@ -1,5 +1,5 @@
-import { useState, FC } from 'react';
-import { signInWithPopup } from 'firebase/auth';
+import { useState, useEffect, FC } from 'react';
+import { signInWithPopup, signInWithRedirect, getRedirectResult } from 'firebase/auth';
 import { auth, googleProvider } from './firebase';
 import GlowCard from './GlowCard';
 import './Auth.css';
@@ -14,18 +14,57 @@ const SignIn: FC<SignInProps> = ({ onNavigate }) => {
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
 
+  useEffect(() => {
+    // Process redirect result if returning from a mobile redirect sign-in
+    getRedirectResult(auth)
+      .then((result) => {
+        if (result?.user) {
+          const user = result.user;
+          onNavigate('dashboard', { name: user.displayName || user.email?.split('@')[0] || 'User' });
+        }
+      })
+      .catch((err: unknown) => {
+        const error = err as { code?: string; message?: string };
+        console.error('Redirect Result Error:', error);
+        if (error.code && error.code !== 'auth/popup-closed-by-user') {
+          setErrorMsg(error.message || 'Google sign-in failed.');
+        }
+      });
+  }, [onNavigate]);
+
   const handleGoogleSignIn = async () => {
     setErrorMsg('');
     setLoading(true);
+    
+    // Check if user is on a mobile browser where popups get blocked or fail
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth <= 768;
+
     try {
-      const result = await signInWithPopup(auth, googleProvider);
-      const user = result.user;
-      onNavigate('dashboard', { name: user.displayName || user.email?.split('@')[0] || 'User' });
+      if (isMobile) {
+        await signInWithRedirect(auth, googleProvider);
+      } else {
+        try {
+          const result = await signInWithPopup(auth, googleProvider);
+          const user = result.user;
+          onNavigate('dashboard', { name: user.displayName || user.email?.split('@')[0] || 'User' });
+        } catch (popupErr: unknown) {
+          const pError = popupErr as { code?: string; message?: string };
+          if (
+            pError.code === 'auth/popup-blocked' ||
+            pError.code === 'auth/popup-closed-by-user' ||
+            pError.code === 'auth/operation-not-supported-in-this-environment'
+          ) {
+            await signInWithRedirect(auth, googleProvider);
+          } else {
+            throw popupErr;
+          }
+        }
+      }
     } catch (err: unknown) {
       const error = err as { code?: string; message?: string };
       console.error('Google Sign-In Error:', error);
       if (error.code === 'auth/unauthorized-domain') {
-        setErrorMsg('Domain not authorized in Firebase Console (add localhost under Auth Authorized Domains).');
+        setErrorMsg('Domain not authorized in Firebase Console (add host under Auth Authorized Domains).');
       } else if (error.code === 'auth/invalid-api-key') {
         setErrorMsg('Please configure your Firebase credentials in .env file.');
       } else if (error.code !== 'auth/popup-closed-by-user') {

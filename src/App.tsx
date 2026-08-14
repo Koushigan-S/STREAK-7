@@ -26,6 +26,7 @@ function App() {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
         setUserName(user.displayName || user.email?.split('@')[0] || 'User');
+        setCurrentView((prev) => (prev === 'signin' || prev === 'intro' ? 'dashboard' : prev));
       }
     });
     return () => unsubscribe();
