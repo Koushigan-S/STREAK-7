@@ -1,5 +1,5 @@
 import { useState, FC } from 'react';
-import { Menu, Trash2, AlertTriangle, Palette } from 'lucide-react';
+import { Menu, Trash2, AlertTriangle, Palette, Download } from 'lucide-react';
 import { signOut, updateProfile, deleteUser } from 'firebase/auth';
 import { doc, deleteDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
@@ -8,6 +8,8 @@ import GlowCard from './GlowCard';
 import './Settings.css';
 import { OnNavigateFn } from './types';
 import { updateFavicon } from './themeUtils';
+import { usePWAInstall } from './usePWAInstall';
+import { PWAInstallModal } from './PWAInstallModal';
 
 export interface SettingsProps {
   userName?: string;
@@ -16,6 +18,7 @@ export interface SettingsProps {
 
 const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const { isModalOpen, setIsModalOpen, triggerInstall } = usePWAInstall();
   const [isEditing, setIsEditing] = useState<boolean>(false);
   const [inputValue, setInputValue] = useState<string>(userName || 'Name');
   const [showDeleteModal, setShowDeleteModal] = useState<boolean>(false);
@@ -105,8 +108,15 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
         
         {/* Top Bar */}
         <GlowCard className="topbar">
-          <button className="topbar-toggle" onClick={() => setIsSidebarOpen(true)}>
+          <button className="topbar-toggle" onClick={() => setIsSidebarOpen(true)} title="Menu">
             <Menu size={24} />
+          </button>
+          <button 
+            className="topbar-pwa-btn" 
+            onClick={triggerInstall} 
+            title="Download / Install App to Home Screen"
+          >
+            <Download size={22} />
           </button>
           <h2 className="topbar-title">Settings</h2>
         </GlowCard>
@@ -258,6 +268,7 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
           </div>
         </div>
       )}
+      <PWAInstallModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
     </div>
   );
 };

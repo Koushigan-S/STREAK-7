@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, FC } from 'react';
-import { Menu, CheckSquare, Square, X, Trash2 } from 'lucide-react';
+import { Menu, CheckSquare, Square, X, Trash2, Download } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { db, auth } from './firebase';
@@ -7,6 +7,8 @@ import Sidebar from './Sidebar';
 import GlowCard from './GlowCard';
 import './HabitsTasks.css';
 import { OnNavigateFn, Habit, Task } from './types';
+import { usePWAInstall } from './usePWAInstall';
+import { PWAInstallModal } from './PWAInstallModal';
 
 export interface HabitsTasksProps {
   userName?: string;
@@ -44,6 +46,7 @@ const generateYearHeatmapData = (year: number, activityLog: Record<string, numbe
 
 const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const { isModalOpen, setIsModalOpen, triggerInstall } = usePWAInstall();
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
   const [newHabitTitle, setNewHabitTitle] = useState<string>('');
   const [activeFilter, setActiveFilter] = useState<string>('All');
@@ -192,8 +195,15 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
       <div className={`dashboard-main ${isSidebarOpen ? 'shifted' : ''}`}>
         {/* Top Bar */}
         <GlowCard className="topbar">
-          <button className="topbar-toggle" onClick={() => setIsSidebarOpen(true)}>
+          <button className="topbar-toggle" onClick={() => setIsSidebarOpen(true)} title="Menu">
             <Menu size={24} />
+          </button>
+          <button 
+            className="topbar-pwa-btn" 
+            onClick={triggerInstall} 
+            title="Download / Install App to Home Screen"
+          >
+            <Download size={22} />
           </button>
           <h2 className="topbar-title">Habits / Tasks</h2>
         </GlowCard>
@@ -391,6 +401,7 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
           </GlowCard>
         </div>
       )}
+      <PWAInstallModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
     </div>
   );
 };

@@ -1,0 +1,29 @@
+{
+  "short_name": "Streak 7",
+  "name": "STREAK 7 - Habit & Task Tracker",
+  "icons": [
+    {
+      "src": "/favicon-green.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "/favicon-orange.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    },
+    {
+      "src": "/creature.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#0B0F19",
+  "theme_color": "#10B981",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "scope": "/",
+  "description": "Track habits, tasks, and keep your streak alive with Streak 7!"
+}

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, FC } from 'react';
-import { Menu, CheckSquare, Square, Trash2 } from 'lucide-react';
+import { Menu, CheckSquare, Square, Trash2, Download } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { db, auth } from './firebase';
@@ -8,6 +8,8 @@ import GlowCard from './GlowCard';
 import './Dashboard.css';
 import { OnNavigateFn, Task, Habit } from './types';
 import { getDailyQuote, Quote } from './quotes';
+import { usePWAInstall } from './usePWAInstall';
+import { PWAInstallModal } from './PWAInstallModal';
 
 export interface DashboardProps {
   userName?: string;
@@ -21,6 +23,7 @@ const getTodayDateStr = () => {
 
 const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const { isModalOpen, setIsModalOpen, triggerInstall } = usePWAInstall();
   const [tasks, setTasks] = useState<Task[]>(() => {
     try {
       const todayStr = getTodayDateStr();
@@ -222,8 +225,15 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
         
         {/* Top Bar */}
         <GlowCard className="topbar">
-          <button className="topbar-toggle" onClick={() => setIsSidebarOpen(true)}>
+          <button className="topbar-toggle" onClick={() => setIsSidebarOpen(true)} title="Menu">
             <Menu size={24} />
+          </button>
+          <button 
+            className="topbar-pwa-btn" 
+            onClick={triggerInstall} 
+            title="Download / Install App to Home Screen"
+          >
+            <Download size={22} />
           </button>
           <h2 className="topbar-title">Welcome back, {userName || 'Name'}</h2>
         </GlowCard>
@@ -335,6 +345,7 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
 
         </div>
       </div>
+      <PWAInstallModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
     </div>
   );
 };

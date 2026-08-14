@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo, FC } from 'react';
-import { Menu, PlusCircle, Calendar as CalendarIcon, ChevronLeft, ChevronRight, ChevronDown, Trash2, Edit3 } from 'lucide-react';
+import { Menu, PlusCircle, Calendar as CalendarIcon, ChevronLeft, ChevronRight, ChevronDown, Trash2, Edit3, Download } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { db, auth } from './firebase';
@@ -7,6 +7,8 @@ import Sidebar from './Sidebar';
 import GlowCard from './GlowCard';
 import './Diary.css';
 import { OnNavigateFn, DiaryEntry } from './types';
+import { usePWAInstall } from './usePWAInstall';
+import { PWAInstallModal } from './PWAInstallModal';
 
 export interface DiaryProps {
   userName?: string;
@@ -22,6 +24,7 @@ interface CalendarGridItem {
 
 const Diary: FC<DiaryProps> = ({ onNavigate }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const { isModalOpen, setIsModalOpen, triggerInstall } = usePWAInstall();
   const [isCalendarOpen, setIsCalendarOpen] = useState<boolean>(false);
   const [calendarView, setCalendarView] = useState<CalendarView>('days');
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
@@ -311,8 +314,15 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
         
         {/* Top Bar */}
         <GlowCard className="topbar">
-          <button className="topbar-toggle" onClick={() => setIsSidebarOpen(true)}>
+          <button className="topbar-toggle" onClick={() => setIsSidebarOpen(true)} title="Menu">
             <Menu size={24} />
+          </button>
+          <button 
+            className="topbar-pwa-btn" 
+            onClick={triggerInstall} 
+            title="Download / Install App to Home Screen"
+          >
+            <Download size={22} />
           </button>
           <h2 className="topbar-title">Diary</h2>
         </GlowCard>
@@ -596,6 +606,7 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
         </div>
       )}
 
+      <PWAInstallModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
     </div>
   );
 };

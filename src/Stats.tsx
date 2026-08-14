@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, FC } from 'react';
-import { Menu } from 'lucide-react';
+import { Menu, Download } from 'lucide-react';
 import { doc, getDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { db, auth } from './firebase';
@@ -8,6 +8,8 @@ import Sidebar from './Sidebar';
 import GlowCard from './GlowCard';
 import './Stats.css';
 import { OnNavigateFn, RadarSubject, Habit, Task } from './types';
+import { usePWAInstall } from './usePWAInstall';
+import { PWAInstallModal } from './PWAInstallModal';
 
 export interface StatsProps {
   userName?: string;
@@ -16,6 +18,7 @@ export interface StatsProps {
 
 const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const { isModalOpen, setIsModalOpen, triggerInstall } = usePWAInstall();
   const [habits, setHabits] = useState<Habit[]>(() => {
     try {
       const saved = localStorage.getItem('streak7_habits');
@@ -100,8 +103,15 @@ const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
         
         {/* Top Bar */}
         <GlowCard className="topbar">
-          <button className="topbar-toggle" onClick={() => setIsSidebarOpen(true)}>
+          <button className="topbar-toggle" onClick={() => setIsSidebarOpen(true)} title="Menu">
             <Menu size={24} />
+          </button>
+          <button 
+            className="topbar-pwa-btn" 
+            onClick={triggerInstall} 
+            title="Download / Install App to Home Screen"
+          >
+            <Download size={22} />
           </button>
           <h2 className="topbar-title">Stats / Achievements</h2>
         </GlowCard>
@@ -192,6 +202,7 @@ const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
         </div>
 
       </div>
+      <PWAInstallModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
     </div>
   );
 };
