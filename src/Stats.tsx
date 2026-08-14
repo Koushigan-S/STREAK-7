@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, FC } from 'react';
 import { Menu } from 'lucide-react';
 import { doc, getDoc } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
 import { db, auth } from './firebase';
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer } from 'recharts';
 import Sidebar from './Sidebar';
@@ -15,28 +16,45 @@ export interface StatsProps {
 
 const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
-  const [habits, setHabits] = useState<Habit[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const [habits, setHabits] = useState<Habit[]>(() => {
+    try {
+      const saved = localStorage.getItem('streak7_habits');
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) {
+      return [];
+    }
+  });
+  const [tasks, setTasks] = useState<Task[]>(() => {
+    try {
+      const saved = localStorage.getItem('streak7_tasks');
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) {
+      return [];
+    }
+  });
 
   useEffect(() => {
-    const fetchUserData = async () => {
-      if (!auth.currentUser) return;
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user) return;
       try {
-        const userDocRef = doc(db, 'users', auth.currentUser.uid);
+        const userDocRef = doc(db, 'users', user.uid);
         const userDoc = await getDoc(userDocRef);
         if (userDoc.exists()) {
           const data = userDoc.data();
-          if (data.habits !== undefined) setHabits(data.habits);
-          if (data.tasks !== undefined) setTasks(data.tasks);
-        } else {
-          setHabits([]);
-          setTasks([]);
+          if (data.habits !== undefined) {
+            setHabits(data.habits);
+            localStorage.setItem('streak7_habits', JSON.stringify(data.habits));
+          }
+          if (data.tasks !== undefined) {
+            setTasks(data.tasks);
+            localStorage.setItem('streak7_tasks', JSON.stringify(data.tasks));
+          }
         }
       } catch (err) {
         console.error('Failed to fetch user data for Stats:', err);
       }
-    };
-    fetchUserData();
+    });
+    return () => unsubscribe();
   }, []);
 
   const currentStreak = useMemo(() => {

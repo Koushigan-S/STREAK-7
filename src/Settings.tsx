@@ -1,5 +1,5 @@
 import { useState, FC } from 'react';
-import { Menu, Trash2, AlertTriangle } from 'lucide-react';
+import { Menu, Trash2, AlertTriangle, Palette } from 'lucide-react';
 import { signOut, updateProfile, deleteUser } from 'firebase/auth';
 import { doc, deleteDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
@@ -7,6 +7,7 @@ import Sidebar from './Sidebar';
 import GlowCard from './GlowCard';
 import './Settings.css';
 import { OnNavigateFn } from './types';
+import { updateFavicon } from './themeUtils';
 
 export interface SettingsProps {
   userName?: string;
@@ -20,8 +21,18 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
   const [showDeleteModal, setShowDeleteModal] = useState<boolean>(false);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string>('');
+  const [activeTheme, setActiveTheme] = useState<'naruto' | 'green'>(() => {
+    return (localStorage.getItem('streak7_theme_palette') as 'naruto' | 'green') || 'naruto';
+  });
 
   const avatarLetter = (userName || 'Name').charAt(0).toUpperCase();
+
+  const handleThemeChange = (themeKey: 'naruto' | 'green') => {
+    setActiveTheme(themeKey);
+    document.documentElement.setAttribute('data-theme', themeKey);
+    localStorage.setItem('streak7_theme_palette', themeKey);
+    updateFavicon(themeKey);
+  };
 
   const handleSave = async () => {
     setIsEditing(false);
@@ -133,6 +144,46 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
                 </button>
               </div>
             )}
+          </GlowCard>
+
+          {/* Theme Palette Selection Card */}
+          <GlowCard className="settings-display-name-card">
+            <div className="theme-selection-area">
+              <div className="theme-header-row">
+                <Palette size={20} className="theme-icon" />
+                <span className="settings-label theme-label">Theme Color & Contrast</span>
+              </div>
+
+              <div className="theme-options-grid">
+                <div 
+                  className={`theme-option-card ${activeTheme === 'naruto' ? 'active' : ''}`}
+                  onClick={() => handleThemeChange('naruto')}
+                >
+                  <div className="theme-preview-swatch naruto-swatch">
+                    <div className="swatch-color orange"></div>
+                    <div className="swatch-color charcoal"></div>
+                  </div>
+                  <div className="theme-option-info">
+                    <span className="theme-option-name">Naruto Orange & Charcoal</span>
+                    <span className="theme-option-desc">Vibrant Fox Orange with Charcoal contrast</span>
+                  </div>
+                </div>
+
+                <div 
+                  className={`theme-option-card ${activeTheme === 'green' ? 'active' : ''}`}
+                  onClick={() => handleThemeChange('green')}
+                >
+                  <div className="theme-preview-swatch green-swatch">
+                    <div className="swatch-color green"></div>
+                    <div className="swatch-color dark-surface"></div>
+                  </div>
+                  <div className="theme-option-info">
+                    <span className="theme-option-name">Feather Green</span>
+                    <span className="theme-option-desc">Classic Feather Green & Dark Charcoal</span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </GlowCard>
 
           {/* Danger Zone / Delete Account Card */}

@@ -1,29 +1,30 @@
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap');
 
 :root {
-  /* Duolingo Night Mode Palette (Default Dark Mode) */
-  --color-bg: #131F24;                    /* Duolingo Night Mode Dark Charcoal */
-  --color-surface: #1B2A32;               /* Duolingo Night Mode Surface */
-  --color-surface-elevated: #243642;
-  --color-primary: #58CC02;               /* Feather Green */
-  --color-primary-hover: #61E002;
-  --color-primary-light: rgba(88, 204, 2, 0.18);
+  /* Default Theme Variables (Naruto Orange & Charcoal) */
+  --color-bg: #12161A;                    /* Deep Charcoal */
+  --color-surface: #1B2228;               /* Charcoal Surface */
+  --color-surface-elevated: #242E36;    /* Elevated Charcoal */
+  --color-primary: #FF6B00;               /* Vibrant Naruto Orange */
+  --color-primary-hover: #FF8800;       /* Bright Orange Hover */
+  --color-primary-dark: #D95B00;        /* Deep Orange */
+  --color-primary-light: rgba(255, 107, 0, 0.18);
   --color-heading: #F1F5F9;               /* Bright Text */
   --color-text-main: #F1F5F9;
-  --color-text-muted: #869BA8;            /* Muted Grey Blue */
-  --color-border: #2C3E49;                /* Card Border */
-  --color-border-subtle: #22333D;
+  --color-text-muted: #8E9EA9;            /* Muted Grey Blue */
+  --color-border: #2B3642;                /* Card Border */
+  --color-border-subtle: #212B34;
   --color-accent-amber: #FF9600;          /* Fox Orange Streak */
   --color-accent-amber-light: rgba(255, 150, 0, 0.2);
 
-  --glow-color-1: rgba(88, 204, 2, 0.12);
+  --glow-color-1: rgba(255, 107, 0, 0.25);
   --glow-color-2: rgba(255, 150, 0, 0.4);
 
-  --heatmap-empty: #22333D;
-  --heatmap-level-1: rgba(88, 204, 2, 0.3);
-  --heatmap-level-2: rgba(88, 204, 2, 0.6);
-  --heatmap-level-3: #58CC02;
-  --heatmap-level-4: #61E002;
+  --heatmap-empty: #212B34;
+  --heatmap-level-1: rgba(255, 107, 0, 0.3);
+  --heatmap-level-2: rgba(255, 107, 0, 0.6);
+  --heatmap-level-3: #FF6B00;
+  --heatmap-level-4: #FF8800;
 
   --font-heading: 'Plus Jakarta Sans', sans-serif;
   --font-body: 'Inter', system-ui, -apple-system, sans-serif;
@@ -38,8 +39,60 @@
   --shadow-lg: 0 10px 30px -4px rgba(0, 0, 0, 0.5);
 }
 
-* {
+/* Naruto Orange & Charcoal Theme */
+[data-theme="naruto"], html[data-theme="naruto"] {
+  --color-bg: #12161A;
+  --color-surface: #1B2228;
+  --color-surface-elevated: #242E36;
+  --color-primary: #FF6B00;
+  --color-primary-hover: #FF8800;
+  --color-primary-dark: #D95B00;
+  --color-primary-light: rgba(255, 107, 0, 0.18);
+  --color-heading: #F1F5F9;
+  --color-text-main: #F1F5F9;
+  --color-text-muted: #8E9EA9;
+  --color-border: #2B3642;
+  --color-border-subtle: #212B34;
+  --glow-color-1: rgba(255, 107, 0, 0.25);
+  --glow-color-2: rgba(255, 150, 0, 0.4);
+
+  --heatmap-empty: #212B34;
+  --heatmap-level-1: rgba(255, 107, 0, 0.3);
+  --heatmap-level-2: rgba(255, 107, 0, 0.6);
+  --heatmap-level-3: #FF6B00;
+  --heatmap-level-4: #FF8800;
+}
+
+/* Feather Green Theme */
+[data-theme="green"], html[data-theme="green"] {
+  --color-bg: #131F24;
+  --color-surface: #1B2A32;
+  --color-surface-elevated: #243642;
+  --color-primary: #58CC02;
+  --color-primary-hover: #61E002;
+  --color-primary-dark: #46A302;
+  --color-primary-light: rgba(88, 204, 2, 0.18);
+  --color-heading: #F1F5F9;
+  --color-text-main: #F1F5F9;
+  --color-text-muted: #869BA8;
+  --color-border: #2C3E49;
+  --color-border-subtle: #22333D;
+  --glow-color-1: rgba(88, 204, 2, 0.25);
+  --glow-color-2: rgba(255, 150, 0, 0.4);
+
+  --heatmap-empty: #22333D;
+  --heatmap-level-1: rgba(88, 204, 2, 0.3);
+  --heatmap-level-2: rgba(88, 204, 2, 0.6);
+  --heatmap-level-3: #58CC02;
+  --heatmap-level-4: #61E002;
+}
+
+*, *::before, *::after {
   box-sizing: border-box;
+}
+
+*:focus, *:focus-visible, *:active {
+  outline: none;
 }
 
 body, html {
@@ -76,9 +129,35 @@ h1, h2, h3, h4, h5, h6 {
   background: var(--color-bg);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(59, 94, 83, 0.3);
+  background: var(--color-primary-light);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-primary);
 }
+
+/* Global Form Input Contrast Utility */
+.form-input {
+  width: 100%;
+  padding: 0.75rem 1rem;
+  background-color: #FFFFFF;
+  border: 1.5px solid var(--color-primary);
+  border-radius: 10px;
+  color: #1E2522 !important;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  font-weight: 500;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.form-input::placeholder {
+  color: #687771;
+}
+
+.form-input:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--glow-color-1);
+  color: #1E2522 !important;
+}
+

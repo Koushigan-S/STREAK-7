@@ -11,12 +11,17 @@ import Stats from './Stats';
 import Settings from './Settings';
 import './App.css';
 import { ViewType, NavigateData } from './types';
+import { updateFavicon } from './themeUtils';
 
 function App() {
   const [currentView, setCurrentView] = useState<ViewType>('intro');
   const [userName, setUserName] = useState<string>('');
 
   useEffect(() => {
+    const savedPalette = localStorage.getItem('streak7_theme_palette') || 'naruto';
+    document.documentElement.setAttribute('data-theme', savedPalette);
+    updateFavicon(savedPalette);
+
     // Listen for Firebase Auth state changes
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {

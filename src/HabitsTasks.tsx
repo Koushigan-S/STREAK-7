@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, FC } from 'react';
-import { Menu, CheckSquare, Square, X } from 'lucide-react';
+import { Menu, CheckSquare, Square, X, Trash2 } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
 import { db, auth } from './firebase';
 import Sidebar from './Sidebar';
 import GlowCard from './GlowCard';
@@ -49,40 +50,73 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
   const [hoveredDay, setHoveredDay] = useState<GitHubHeatmapDay | null>(null);
   
-  const [habits, setHabits] = useState<Habit[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [activityLog, setActivityLog] = useState<Record<string, number>>({});
+  const [habits, setHabits] = useState<Habit[]>(() => {
+    try {
+      const saved = localStorage.getItem('streak7_habits');
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) {
+      return [];
+    }
+  });
+  const [tasks, setTasks] = useState<Task[]>(() => {
+    try {
+      const saved = localStorage.getItem('streak7_tasks');
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) {
+      return [];
+    }
+  });
+  const [activityLog, setActivityLog] = useState<Record<string, number>>(() => {
+    try {
+      const saved = localStorage.getItem('streak7_activityLog');
+      return saved ? JSON.parse(saved) : {};
+    } catch (e) {
+      return {};
+    }
+  });
 
   const filters = ['All', 'Study', 'Work', 'Health', 'Challenges'];
   const years = [2026, 2025, 2024];
 
   useEffect(() => {
-    const fetchUserData = async () => {
-      if (!auth.currentUser) return;
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user) return;
       try {
-        const userDocRef = doc(db, 'users', auth.currentUser.uid);
+        const userDocRef = doc(db, 'users', user.uid);
         const userDoc = await getDoc(userDocRef);
         if (userDoc.exists()) {
           const data = userDoc.data();
-          if (data.habits !== undefined) setHabits(data.habits);
-          if (data.tasks !== undefined) setTasks(data.tasks);
-          if (data.activityLog !== undefined) setActivityLog(data.activityLog);
-        } else {
-          setHabits([]);
-          setTasks([]);
-          setActivityLog({});
+          if (data.habits !== undefined) {
+            setHabits(data.habits);
+            localStorage.setItem('streak7_habits', JSON.stringify(data.habits));
+          }
+          if (data.tasks !== undefined) {
+            setTasks(data.tasks);
+            localStorage.setItem('streak7_tasks', JSON.stringify(data.tasks));
+          }
+          if (data.activityLog !== undefined) {
+            setActivityLog(data.activityLog);
+            localStorage.setItem('streak7_activityLog', JSON.stringify(data.activityLog));
+          }
         }
       } catch (err) {
         console.error('Failed to fetch user data from Firestore:', err);
       }
-    };
-    fetchUserData();
+    });
+    return () => unsubscribe();
   }, []);
 
   const saveHabits = async (updatedHabits: Habit[], updatedActivityLog?: Record<string, number>) => {
     setHabits(updatedHabits);
     const newLog = updatedActivityLog || activityLog;
     if (updatedActivityLog) setActivityLog(updatedActivityLog);
+
+    try {
+      localStorage.setItem('streak7_habits', JSON.stringify(updatedHabits));
+      localStorage.setItem('streak7_activityLog', JSON.stringify(newLog));
+    } catch (e) {
+      console.error('LocalStorage write error:', e);
+    }
 
     if (!auth.currentUser) return;
     try {
@@ -91,6 +125,12 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
     } catch (err) {
       console.error('Failed to save habits to Firestore:', err);
     }
+  };
+
+  const handleDeleteHabit = (id: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const updated = habits.filter(h => h.id !== id);
+    saveHabits(updated);
   };
 
   const toggleHabit = (id: number) => {
@@ -212,8 +252,17 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
                           <span className="habit-streak">( {habit.streak} Day Streak)</span>
                         </div>
                       </div>
-                      <div className="habit-category-tag">
-                        {habit.category}
+                      <div className="habit-item-right" style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                        <div className="habit-category-tag">
+                          {habit.category}
+                        </div>
+                        <button 
+                          className="delete-habit-btn"
+                          title="Delete habit permanently"
+                          onClick={(e) => handleDeleteHabit(habit.id, e)}
+                        >
+                          <Trash2 size={16} />
+                        </button>
                       </div>
                     </div>
                   ))

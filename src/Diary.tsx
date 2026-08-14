@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useMemo, FC } from 'react';
 import { Menu, PlusCircle, Calendar as CalendarIcon, ChevronLeft, ChevronRight, ChevronDown, Trash2, Edit3 } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
 import { db, auth } from './firebase';
 import Sidebar from './Sidebar';
 import GlowCard from './GlowCard';
@@ -26,7 +27,14 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
   const [selectedFilterDate, setSelectedFilterDate] = useState<string | null>(null);
   const [newEntryText, setNewEntryText] = useState<string>('');
-  const [entries, setEntries] = useState<DiaryEntry[]>([]);
+  const [entries, setEntries] = useState<DiaryEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem('streak7_diaryEntries');
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) {
+      return [];
+    }
+  });
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [viewingEntry, setViewingEntry] = useState<DiaryEntry | null>(null);
   const [editingEntry, setEditingEntry] = useState<DiaryEntry | null>(null);
@@ -52,21 +60,21 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
   }, [currentRealYear]);
 
   useEffect(() => {
-    const fetchEntries = async () => {
-      if (!auth.currentUser) return;
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user) return;
       try {
-        const userDocRef = doc(db, 'users', auth.currentUser.uid);
+        const userDocRef = doc(db, 'users', user.uid);
         const userDoc = await getDoc(userDocRef);
         if (userDoc.exists() && userDoc.data().diaryEntries !== undefined) {
-          setEntries(userDoc.data().diaryEntries);
-        } else {
-          setEntries([]);
+          const diaryData = userDoc.data().diaryEntries;
+          setEntries(diaryData);
+          localStorage.setItem('streak7_diaryEntries', JSON.stringify(diaryData));
         }
       } catch (err) {
         console.error('Failed to load diary entries from Firestore:', err);
       }
-    };
-    fetchEntries();
+    });
+    return () => unsubscribe();
   }, []);
 
   useEffect(() => {
@@ -92,6 +100,13 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
     const updatedEntries = [newEntry, ...entries];
     setEntries(updatedEntries);
     setNewEntryText('');
+
+    try {
+      localStorage.setItem('streak7_diaryEntries', JSON.stringify(updatedEntries));
+    } catch (e) {
+      console.error('LocalStorage write error:', e);
+    }
+
     if (!auth.currentUser) return;
     try {
       const userDocRef = doc(db, 'users', auth.currentUser.uid);
@@ -108,6 +123,9 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
 
     const updatedEntries = entries.filter(item => item.id !== entryId);
     setEntries(updatedEntries);
+    try {
+      localStorage.setItem('streak7_diaryEntries', JSON.stringify(updatedEntries));
+    } catch (err) {}
     if (viewingEntry?.id === entryId) setViewingEntry(null);
     if (editingEntry?.id === entryId) setEditingEntry(null);
 

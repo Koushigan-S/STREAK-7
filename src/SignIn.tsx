@@ -4,6 +4,7 @@ import { auth, googleProvider } from './firebase';
 import GlowCard from './GlowCard';
 import './Auth.css';
 import { OnNavigateFn } from './types';
+import { getCreatureImage } from './themeUtils';
 
 export interface SignInProps {
   onNavigate: OnNavigateFn;
@@ -39,7 +40,7 @@ const SignIn: FC<SignInProps> = ({ onNavigate }) => {
     <div className="signin-container">
       <GlowCard>
         <div className="signin-header">
-          <img src="/favicon.png" alt="Streak 7 Mascot" style={{ width: '80px', height: '80px', borderRadius: '18px', marginBottom: '0.75rem', boxShadow: '0 8px 24px rgba(88, 204, 2, 0.25)' }} />
+          <img src={getCreatureImage()} alt="Streak 7 Mascot" style={{ width: '80px', height: '80px', borderRadius: '18px', marginBottom: '0.75rem', filter: 'drop-shadow(0 8px 24px var(--glow-color-1))', objectFit: 'contain' }} />
           <h1 className="signin-logo">STREAK 7</h1>
           <div className="signin-logo-underline"></div>
         </div>

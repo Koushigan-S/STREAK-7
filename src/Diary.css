@@ -72,21 +72,24 @@
   position: relative;
   background: var(--color-surface, #FFFFFF);
   border-radius: 16px;
-  border: 1px solid var(--color-border, rgba(30, 37, 34, 0.08));
+  border: 1.5px solid var(--color-border, rgba(30, 37, 34, 0.08));
   box-shadow: var(--shadow-sm);
   padding: 1.75rem;
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+  overflow: hidden;
+  outline: none !important;
   transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), 
               border-color 0.25s ease, 
               box-shadow 0.25s ease, 
               background-color 0.25s ease;
 }
 
-.past-entries-section:hover {
+.past-entries-section:hover, .past-entries-section:focus, .past-entries-section:active {
+  outline: none !important;
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 1px var(--color-primary), var(--shadow-md);
+  box-shadow: 0 0 12px var(--glow-color-1), var(--shadow-md);
 }
 
 .past-entries-header {
@@ -184,13 +187,15 @@
   flex: 0 0 auto;
   scroll-snap-align: start;
   background: var(--color-bg);
-  border: 1px solid var(--color-border);
+  border: 1.5px solid var(--color-border);
   border-radius: 14px;
   padding: 1.5rem;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
   cursor: pointer;
+  overflow: hidden;
+  outline: none !important;
   transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), 
               border-color 0.25s ease, 
               box-shadow 0.25s ease,
@@ -198,10 +203,11 @@
   position: relative;
 }
 
-.carousel-card:hover, .carousel-card.hovered {
-  transform: translateY(-8px) scale(1.04);
+.carousel-card:hover, .carousel-card.hovered, .carousel-card:focus, .carousel-card:active {
+  outline: none !important;
+  transform: translateY(-4px);
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 1.5px var(--color-primary), var(--shadow-lg);
+  box-shadow: 0 0 10px var(--glow-color-1), var(--shadow-md);
   background: var(--color-surface);
 }
 

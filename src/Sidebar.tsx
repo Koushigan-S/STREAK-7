@@ -3,6 +3,7 @@ import { ChevronLeft } from 'lucide-react';
 import GlowCard from './GlowCard';
 import './Sidebar.css';
 import { OnNavigateFn, ViewType } from './types';
+import { getCreatureImage } from './themeUtils';
 
 export interface SidebarProps {
   isOpen: boolean;
@@ -24,7 +25,7 @@ const Sidebar: FC<SidebarProps> = ({ isOpen, toggleSidebar, onNavigate, active =
       <div className={`sidebar ${isOpen ? 'open' : ''}`}>
         <div className="sidebar-content">
           <div className="sidebar-header" style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', marginBottom: '2rem' }}>
-            <img src="/favicon.png" alt="Streak 7 Mascot" style={{ width: '42px', height: '42px', borderRadius: '10px', objectFit: 'cover' }} />
+            <img src={getCreatureImage()} alt="Streak 7 Mascot" style={{ width: '42px', height: '42px', borderRadius: '10px', objectFit: 'contain' }} />
             <h2 style={{ margin: 0, fontSize: '1.4rem', fontWeight: 800, fontFamily: 'var(--font-heading)', color: 'var(--color-primary)', letterSpacing: '0.5px' }}>STREAK 7</h2>
             <button className="sidebar-toggle-btn" onClick={toggleSidebar} style={{ marginLeft: 'auto', marginBottom: 0 }}>
               <ChevronLeft size={22} color="var(--color-primary)" />

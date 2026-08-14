@@ -236,6 +236,26 @@
   flex-shrink: 0;
 }
 
+.delete-habit-btn {
+  background: transparent;
+  border: none;
+  color: var(--color-text-muted, #869BA8);
+  padding: 0.35rem;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.delete-habit-btn:hover {
+  color: #FF4D4D;
+  background: rgba(255, 77, 77, 0.15);
+  transform: scale(1.08);
+}
+
 /* Right: GitHub-Style Heatmap Container */
 .github-heatmap-container {
   display: flex;
