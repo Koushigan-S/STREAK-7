@@ -71,10 +71,183 @@
   display: flex;
   flex-direction: column;
 }
-.diary-widget {
-  grid-column: span 8;
+.quick-habits-widget {
+  grid-column: span 4;
   display: flex;
   flex-direction: column;
+}
+.diary-widget {
+  grid-column: span 4;
+  display: flex;
+  flex-direction: column;
+}
+
+.widget-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.quote-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.quote-icon-btn {
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.quote-icon-btn:hover,
+.quote-icon-btn.favorited {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+  background: var(--color-primary-light);
+}
+
+.quote-mode-pill,
+.manage-habits-link {
+  background: var(--color-primary-light);
+  border: 1px solid var(--color-primary);
+  color: var(--color-primary);
+  border-radius: 8px;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.quote-mode-pill.active,
+.manage-habits-link:hover {
+  background: var(--color-primary);
+  color: #FFFFFF;
+}
+
+.quote-author {
+  margin-top: 0.75rem;
+  margin-bottom: 0;
+  text-align: right;
+  font-size: 0.85rem;
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.quick-habit-left {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.quick-habit-meta {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.topbar-freeze-pill {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--color-primary-light);
+  border: 1px solid var(--color-primary);
+  color: var(--color-primary);
+  border-radius: 20px;
+  padding: 0.35rem 0.85rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.onboarding-banner {
+  margin-bottom: 1.5rem;
+}
+
+.onboarding-banner-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.onboarding-banner-text {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--color-heading);
+  font-size: 0.95rem;
+}
+
+.onboarding-icon {
+  color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+.onboarding-banner-actions {
+  display: flex;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.onboarding-btn {
+  border-radius: 10px;
+  padding: 0.6rem 1.05rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.onboarding-btn.primary {
+  background: var(--color-primary);
+  color: #FFFFFF;
+  border: none;
+}
+
+.onboarding-btn.primary:hover {
+  background: var(--color-primary-hover);
+}
+
+.onboarding-btn.secondary {
+  background: var(--color-bg);
+  color: var(--color-text-main);
+  border: 1px solid var(--color-border);
+}
+
+.onboarding-btn.secondary:hover {
+  border-color: var(--color-primary);
+}
+
+.cancel-task-btn {
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  border-radius: 10px;
+  padding: 0 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.cancel-task-btn:hover {
+  color: var(--color-heading);
+  border-color: var(--color-primary);
 }
 
 /* Specific Widget Styles */
@@ -382,7 +555,7 @@
   .progress-widget, .quote-widget {
     grid-column: span 12;
   }
-  .tasks-widget, .diary-widget {
+  .tasks-widget, .quick-habits-widget, .diary-widget {
     grid-column: span 12;
   }
 }

@@ -78,7 +78,7 @@
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
-  overflow: hidden;
+  overflow: visible;
   outline: none !important;
   transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), 
               border-color 0.25s ease, 
@@ -100,10 +100,76 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
   font-size: 1.2rem;
   font-weight: 700;
   font-family: var(--font-heading);
   position: relative;
+}
+
+.past-entries-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.diary-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.diary-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.diary-search-icon {
+  position: absolute;
+  left: 0.65rem;
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.diary-search-input {
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text-main);
+  font-size: 0.85rem;
+  padding: 0.45rem 0.75rem 0.45rem 2rem;
+  width: 170px;
+  transition: border-color 0.2s, width 0.2s;
+}
+
+.diary-search-input:focus {
+  border-color: var(--color-primary);
+  width: 210px;
+}
+
+.diary-export-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-main);
+  border-radius: 8px;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.diary-export-btn:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: var(--color-primary-light);
 }
 
 .calendar-icon-btn {
@@ -113,6 +179,7 @@
   justify-content: center;
   width: 36px;
   height: 36px;
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   background: var(--color-bg);
   color: var(--color-primary);
@@ -306,7 +373,7 @@
   border: 1px solid var(--color-border);
   border-radius: 16px;
   box-shadow: 0 -10px 30px -4px rgba(0, 0, 0, 0.4);
-  z-index: 100;
+  z-index: 200;
   padding: 1.5rem;
 }
 
@@ -377,12 +444,32 @@
 }
 
 .calendar-day {
-  color: var(--color-text-main, #1E2522);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--color-text-main);
   font-size: 0.9rem;
-  padding: 0.4rem 0;
+  padding: 0.4rem 0 0.55rem 0;
   cursor: pointer;
   border-radius: 6px;
   transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.calendar-entry-dot {
+  position: absolute;
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+
+.calendar-day.today .calendar-entry-dot {
+  background: #FFFFFF;
 }
 
 .calendar-day:hover {

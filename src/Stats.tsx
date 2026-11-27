@@ -1,23 +1,14 @@
-import { useState, useEffect, useMemo, FC } from 'react';
+import { useState, useMemo, FC } from 'react';
 import { Menu, Download } from 'lucide-react';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { onAuthStateChanged } from 'firebase/auth';
-import { db, auth } from './firebase';
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer } from 'recharts';
 import Sidebar from './Sidebar';
 import GlowCard from './GlowCard';
 import './Stats.css';
-import { OnNavigateFn, RadarSubject, Habit, Task } from './types';
+import { OnNavigateFn, RadarSubject } from './types';
 import { usePWAInstall } from './usePWAInstall';
 import { PWAInstallModal } from './PWAInstallModal';
-import {
-  HABIT_CATEGORIES,
-  readStorage,
-  writeStorage,
-  getIsoDateStr,
-  rolloverDailyTasks,
-  rolloverDailyHabits,
-} from './appUtils';
+import { useUserData } from './useUserData';
+import { HABIT_CATEGORIES } from './appUtils';
 
 export interface StatsProps {
   userName?: string;
@@ -27,72 +18,7 @@ export interface StatsProps {
 const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const { isModalOpen, setIsModalOpen, triggerInstall } = usePWAInstall();
-
-  const [habits, setHabits] = useState<Habit[]>(() => {
-    const saved = readStorage<Habit[]>('streak7_habits', []);
-    const lastReset = localStorage.getItem('streak7_lastHabitResetDate');
-    const { habits: rolledHabits, didReset } = rolloverDailyHabits(saved, lastReset);
-    if (didReset) {
-      writeStorage('streak7_habits', rolledHabits);
-      localStorage.setItem('streak7_lastHabitResetDate', getIsoDateStr());
-    }
-    return rolledHabits;
-  });
-
-  const [tasks, setTasks] = useState<Task[]>(() => {
-    const saved = readStorage<Task[]>('streak7_tasks', []);
-    const lastReset = localStorage.getItem('streak7_lastTaskResetDate');
-    const { tasks: rolledTasks, didReset } = rolloverDailyTasks(saved, lastReset);
-    if (didReset) {
-      writeStorage('streak7_tasks', rolledTasks);
-      localStorage.setItem('streak7_lastTaskResetDate', getIsoDateStr());
-    }
-    return rolledTasks;
-  });
-
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (!user) return;
-      try {
-        const userDocRef = doc(db, 'users', user.uid);
-        const userDoc = await getDoc(userDocRef);
-        if (userDoc.exists()) {
-          const data = userDoc.data();
-          const currentToday = getIsoDateStr();
-          const patch: Record<string, unknown> = {};
-
-          if (data.habits !== undefined) {
-            const habitRollover = rolloverDailyHabits(data.habits, data.lastHabitResetDate, currentToday);
-            setHabits(habitRollover.habits);
-            writeStorage('streak7_habits', habitRollover.habits);
-            localStorage.setItem('streak7_lastHabitResetDate', currentToday);
-            if (habitRollover.didReset) {
-              patch.habits = habitRollover.habits;
-              patch.lastHabitResetDate = currentToday;
-            }
-          }
-
-          if (data.tasks !== undefined) {
-            const taskRollover = rolloverDailyTasks(data.tasks, data.lastTaskResetDate, currentToday);
-            setTasks(taskRollover.tasks);
-            writeStorage('streak7_tasks', taskRollover.tasks);
-            localStorage.setItem('streak7_lastTaskResetDate', currentToday);
-            if (taskRollover.didReset) {
-              patch.tasks = taskRollover.tasks;
-              patch.lastTaskResetDate = currentToday;
-            }
-          }
-
-          if (Object.keys(patch).length > 0) {
-            await setDoc(userDocRef, patch, { merge: true });
-          }
-        }
-      } catch (err) {
-        console.error('Failed to fetch user data for Stats:', err);
-      }
-    });
-    return () => unsubscribe();
-  }, []);
+  const { habits, tasks } = useUserData();
 
   const currentStreak = useMemo(() => {
     if (habits.length === 0) return 0;
@@ -137,18 +63,18 @@ const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
   return (
     <div className="dashboard-layout stats-layout">
       <Sidebar isOpen={isSidebarOpen} toggleSidebar={() => setIsSidebarOpen(false)} onNavigate={onNavigate} active="stats" />
-      
+
       <div className={`dashboard-main ${isSidebarOpen ? 'shifted' : ''}`}>
-        
         {/* Top Bar */}
         <GlowCard className="topbar">
-          <button className="topbar-toggle" onClick={() => setIsSidebarOpen(true)} title="Menu">
+          <button className="topbar-toggle" onClick={() => setIsSidebarOpen(true)} title="Menu" aria-label="Open menu">
             <Menu size={24} />
           </button>
-          <button 
-            className="topbar-pwa-btn" 
-            onClick={triggerInstall} 
+          <button
+            className="topbar-pwa-btn"
+            onClick={triggerInstall}
             title="Download / Install App to Home Screen"
+            aria-label="Install app"
           >
             <Download size={22} />
           </button>
@@ -166,26 +92,25 @@ const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
 
         {/* Main Grid Layout */}
         <div className="stats-grid">
-          
-          {/* Left Column: Radar Chart */}
+          {/* Left Column: Overall Progress Radar Chart */}
           <GlowCard className="stats-overall-card">
-            <h3 className="widget-title overall-title">Overall<br/>Progress</h3>
+            <h3 className="widget-title overall-title">Overall<br />Progress</h3>
             <div className="radar-container">
               <ResponsiveContainer width="100%" height="100%">
                 <RadarChart cx="50%" cy="50%" outerRadius="80%" data={radarData}>
                   <PolarGrid stroke="var(--color-border)" strokeWidth={1.5} />
-                  <PolarAngleAxis 
-                    dataKey="subject" 
-                    tick={{ fill: 'var(--color-heading)', fontSize: 13, fontWeight: 600 }} 
+                  <PolarAngleAxis
+                    dataKey="subject"
+                    tick={{ fill: 'var(--color-heading)', fontSize: 13, fontWeight: 600 }}
                   />
                   <PolarRadiusAxis angle={30} domain={[0, 100]} tick={false} axisLine={false} />
-                  <Radar 
-                    name="Progress" 
-                    dataKey="A" 
-                    stroke="var(--color-primary)" 
+                  <Radar
+                    name="Progress"
+                    dataKey="A"
+                    stroke="var(--color-primary)"
                     strokeWidth={2.5}
-                    fill="var(--color-primary)" 
-                    fillOpacity={0.45} 
+                    fill="var(--color-primary)"
+                    fillOpacity={0.45}
                   />
                 </RadarChart>
               </ResponsiveContainer>
@@ -194,7 +119,6 @@ const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
 
           {/* Right Column */}
           <div className="stats-right-col">
-            
             {/* Top: Progress Bar */}
             <GlowCard className="widget-card stats-progress-widget">
               <h3 className="widget-title">Daily Level Progress</h3>
@@ -207,7 +131,7 @@ const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
             {/* Bottom: Daily Progress List */}
             <GlowCard className="widget-card daily-progress-list-card">
               <h3 className="widget-title">Daily progress</h3>
-              
+
               <div className="daily-progress-box">
                 <div className="progress-section">
                   <h4 className="progress-section-title">Completed Task</h4>
@@ -221,7 +145,7 @@ const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
                     </ul>
                   )}
                 </div>
-                
+
                 <div className="progress-section">
                   <h4 className="progress-section-title">Yet to complete</h4>
                   {yetToCompleteList.length === 0 ? (
@@ -236,10 +160,8 @@ const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
                 </div>
               </div>
             </GlowCard>
-
           </div>
         </div>
-
       </div>
       <PWAInstallModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
     </div>

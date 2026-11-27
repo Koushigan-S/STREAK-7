@@ -1,4 +1,4 @@
-import { useState, FC } from 'react';
+import { useState, useEffect, FC } from 'react';
 import { Menu, Trash2, AlertTriangle, Palette, Download } from 'lucide-react';
 import { signOut, updateProfile, deleteUser, reauthenticateWithPopup } from 'firebase/auth';
 import { doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
@@ -32,6 +32,15 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string>('');
   const [activeTheme, setActiveTheme] = useState<ThemePalette>(getSavedTheme);
+
+  useEffect(() => {
+    if (!showDeleteModal || isDeleting) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowDeleteModal(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showDeleteModal, isDeleting]);
 
   const displayName = userName || 'Streak Builder';
   const avatarLetter = displayName.charAt(0).toUpperCase();

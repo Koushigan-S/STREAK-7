@@ -1,11 +1,11 @@
-export type ViewType = 
-  | 'intro' 
-  | 'signin' 
-  | 'welcome' 
-  | 'dashboard' 
-  | 'habits' 
-  | 'diary' 
-  | 'stats' 
+export type ViewType =
+  | 'intro'
+  | 'signin'
+  | 'welcome'
+  | 'dashboard'
+  | 'habits'
+  | 'diary'
+  | 'stats'
   | 'settings';
 
 export type ThemePalette = 'naruto' | 'green';

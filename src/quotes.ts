@@ -31,13 +31,16 @@ export const curatedQuotes: Quote[] = [
   { quote: "The only limit to our realization of tomorrow will be our doubts of today.", author: "Franklin D. Roosevelt" }
 ];
 
-export const getDailyQuote = (): Quote => {
+export const getDailyQuoteIndex = (): number => {
   const now = new Date();
   const start = new Date(now.getFullYear(), 0, 0);
   const diff = now.getTime() - start.getTime();
   const oneDay = 1000 * 60 * 60 * 24;
   const dayOfYear = Math.floor(diff / oneDay);
 
-  const index = dayOfYear % curatedQuotes.length;
-  return curatedQuotes[index];
+  return dayOfYear % curatedQuotes.length;
+};
+
+export const getDailyQuote = (): Quote => {
+  return curatedQuotes[getDailyQuoteIndex()];
 };

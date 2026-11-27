@@ -1,25 +1,19 @@
 import { useState, useMemo, useEffect, FC } from 'react';
-import { Menu, CheckSquare, Square, X, Trash2, Download } from 'lucide-react';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { onAuthStateChanged } from 'firebase/auth';
-import { db, auth } from './firebase';
+import { Menu, CheckSquare, Square, X, Trash2, Download, Edit3, Shield } from 'lucide-react';
 import Sidebar from './Sidebar';
 import GlowCard from './GlowCard';
 import './HabitsTasks.css';
-import { OnNavigateFn, Habit, Task } from './types';
+import { OnNavigateFn, Habit } from './types';
 import { usePWAInstall } from './usePWAInstall';
 import { PWAInstallModal } from './PWAInstallModal';
+import { useUserData } from './useUserData';
 import {
   HABIT_CATEGORIES,
-  readStorage,
-  writeStorage,
+  MAX_STREAK_FREEZES,
   getIsoDateStr,
-  getYesterdayIsoDateStr,
   formatShortDate,
   getDaysInYear,
-  rolloverDailyTasks,
-  rolloverDailyHabits,
-  computeBestStreak,
+  getStreakMilestoneLabel,
 } from './appUtils';
 
 export interface HabitsTasksProps {
@@ -38,7 +32,6 @@ export interface GitHubHeatmapDay {
 
 const generateYearHeatmapData = (year: number, activityLog: Record<string, number>): GitHubHeatmapDay[] => {
   const jan1 = new Date(year, 0, 1);
-  // Align Jan 1 to Monday=0..Sunday=6 row in the 7-row column grid
   const leadingEmpty = (jan1.getDay() + 6) % 7;
   const totalDays = getDaysInYear(year);
   const days: GitHubHeatmapDay[] = [];
@@ -74,196 +67,72 @@ const generateYearHeatmapData = (year: number, activityLog: Record<string, numbe
 const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const { isModalOpen, setIsModalOpen, triggerInstall } = usePWAInstall();
+  const {
+    habits,
+    tasks,
+    activityLog,
+    streakFreezes,
+    addHabit,
+    editHabit,
+    toggleHabit,
+    deleteHabit,
+  } = useUserData();
+
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
   const [newHabitTitle, setNewHabitTitle] = useState<string>('');
+  const [newHabitCategory, setNewHabitCategory] = useState<string>('Health');
+  const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
+  const [editHabitTitle, setEditHabitTitle] = useState<string>('');
+  const [editHabitCategory, setEditHabitCategory] = useState<string>('Health');
+
   const [activeFilter, setActiveFilter] = useState<string>('All');
   const currentYear = new Date().getFullYear();
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [hoveredDay, setHoveredDay] = useState<GitHubHeatmapDay | null>(null);
 
-  const [habits, setHabits] = useState<Habit[]>(() => {
-    const saved = readStorage<Habit[]>('streak7_habits', []);
-    const lastReset = localStorage.getItem('streak7_lastHabitResetDate');
-    const { habits: rolledHabits, didReset } = rolloverDailyHabits(saved, lastReset);
-    if (didReset) {
-      writeStorage('streak7_habits', rolledHabits);
-      localStorage.setItem('streak7_lastHabitResetDate', getIsoDateStr());
-    }
-    return rolledHabits;
-  });
-
-  const [tasks, setTasks] = useState<Task[]>(() => {
-    const saved = readStorage<Task[]>('streak7_tasks', []);
-    const lastReset = localStorage.getItem('streak7_lastTaskResetDate');
-    const { tasks: rolledTasks, didReset } = rolloverDailyTasks(saved, lastReset);
-    if (didReset) {
-      writeStorage('streak7_tasks', rolledTasks);
-      localStorage.setItem('streak7_lastTaskResetDate', getIsoDateStr());
-    }
-    return rolledTasks;
-  });
-
-  const [activityLog, setActivityLog] = useState<Record<string, number>>(() =>
-    readStorage<Record<string, number>>('streak7_activityLog', {})
-  );
-  const [storedBestStreak, setStoredBestStreak] = useState<number>(() =>
-    readStorage<number>('streak7_bestStreak', 0)
-  );
-
   const filters = ['All', ...HABIT_CATEGORIES];
   const years = useMemo(() => [currentYear, currentYear - 1, currentYear - 2], [currentYear]);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (!user) return;
-      try {
-        const userDocRef = doc(db, 'users', user.uid);
-        const userDoc = await getDoc(userDocRef);
-        if (userDoc.exists()) {
-          const data = userDoc.data();
-          const currentToday = getIsoDateStr();
-          const patch: Record<string, unknown> = {};
-
-          if (data.habits !== undefined) {
-            const habitRollover = rolloverDailyHabits(data.habits, data.lastHabitResetDate, currentToday);
-            setHabits(habitRollover.habits);
-            writeStorage('streak7_habits', habitRollover.habits);
-            localStorage.setItem('streak7_lastHabitResetDate', currentToday);
-            if (habitRollover.didReset) {
-              patch.habits = habitRollover.habits;
-              patch.lastHabitResetDate = currentToday;
-            }
-          }
-
-          if (data.tasks !== undefined) {
-            const taskRollover = rolloverDailyTasks(data.tasks, data.lastTaskResetDate, currentToday);
-            setTasks(taskRollover.tasks);
-            writeStorage('streak7_tasks', taskRollover.tasks);
-            localStorage.setItem('streak7_lastTaskResetDate', currentToday);
-            if (taskRollover.didReset) {
-              patch.tasks = taskRollover.tasks;
-              patch.lastTaskResetDate = currentToday;
-            }
-          }
-
-          if (data.activityLog !== undefined) {
-            setActivityLog(data.activityLog);
-            writeStorage('streak7_activityLog', data.activityLog);
-          }
-
-          if (data.bestStreak !== undefined) {
-            setStoredBestStreak(data.bestStreak);
-            writeStorage('streak7_bestStreak', data.bestStreak);
-          }
-
-          if (Object.keys(patch).length > 0) {
-            await setDoc(userDocRef, patch, { merge: true });
-          }
-        }
-      } catch (err) {
-        console.error('Failed to fetch user data from Firestore:', err);
+    if (!isAddModalOpen && !editingHabit) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsAddModalOpen(false);
+        setEditingHabit(null);
       }
-    });
-    return () => unsubscribe();
-  }, []);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isAddModalOpen, editingHabit]);
 
-  const saveHabits = async (updatedHabits: Habit[], updatedActivityLog?: Record<string, number>) => {
-    const todayIso = getIsoDateStr();
-    const newLog = updatedActivityLog ?? activityLog;
-    const nextBestStreak = computeBestStreak(updatedHabits, storedBestStreak);
-
-    setHabits(updatedHabits);
-    if (updatedActivityLog) setActivityLog(updatedActivityLog);
-    if (nextBestStreak !== storedBestStreak) setStoredBestStreak(nextBestStreak);
-
-    writeStorage('streak7_habits', updatedHabits);
-    writeStorage('streak7_activityLog', newLog);
-    writeStorage('streak7_bestStreak', nextBestStreak);
-    localStorage.setItem('streak7_lastHabitResetDate', todayIso);
-
-    if (!auth.currentUser) return;
-    try {
-      const userDocRef = doc(db, 'users', auth.currentUser.uid);
-      await setDoc(
-        userDocRef,
-        {
-          habits: updatedHabits,
-          activityLog: newLog,
-          bestStreak: nextBestStreak,
-          lastHabitResetDate: todayIso,
-        },
-        { merge: true }
-      );
-    } catch (err) {
-      console.error('Failed to save habits to Firestore:', err);
-    }
-  };
-
-  const handleDeleteHabit = (id: number, e: React.MouseEvent) => {
-    e.stopPropagation();
-    const updated = habits.filter((h) => h.id !== id);
-    saveHabits(updated);
-  };
-
-  const toggleHabit = (id: number) => {
-    const todayIso = getIsoDateStr();
-    const yesterdayIso = getYesterdayIsoDateStr();
-    const shortKey = formatShortDate();
-    let wasCompleted = false;
-
-    const updated = habits.map((h) => {
-      if (h.id !== id) return h;
-
-      wasCompleted = !h.completed;
-      if (wasCompleted) {
-        const newStreak = (h.streak || 0) + 1;
-        return {
-          ...h,
-          completed: true,
-          streak: newStreak,
-          bestStreak: Math.max(h.bestStreak || 0, newStreak),
-          prevLastCompletedDate: h.lastCompletedDate,
-          lastCompletedDate: todayIso,
-        };
-      }
-
-      const newStreak = Math.max(0, (h.streak || 0) - 1);
-      const restoredDate = h.prevLastCompletedDate ?? (newStreak > 0 ? yesterdayIso : undefined);
-      return {
-        ...h,
-        completed: false,
-        streak: newStreak,
-        lastCompletedDate: restoredDate,
-        prevLastCompletedDate: undefined,
-      };
-    });
-
-    const currentCount = activityLog[todayIso] ?? activityLog[shortKey] ?? 0;
-    const newCount = wasCompleted ? currentCount + 1 : Math.max(0, currentCount - 1);
-    const updatedActivityLog = { ...activityLog, [todayIso]: newCount };
-    if (shortKey !== todayIso && shortKey in updatedActivityLog) {
-      delete updatedActivityLog[shortKey];
-    }
-
-    saveHabits(updated, updatedActivityLog);
+  const openAddModal = () => {
+    setNewHabitCategory(activeFilter !== 'All' ? activeFilter : 'Health');
+    setNewHabitTitle('');
+    setIsAddModalOpen(true);
   };
 
   const handleAddHabit = () => {
-    if (!newHabitTitle.trim()) return;
-    const category = activeFilter !== 'All' ? activeFilter : 'Health';
-    const newHabit: Habit = {
-      id: Date.now(),
-      title: newHabitTitle.trim(),
-      streak: 0,
-      bestStreak: 0,
-      category,
-      completed: false,
-      isActive: true,
-    };
-    const updated = [...habits, newHabit];
-    saveHabits(updated);
+    const title = newHabitTitle.trim();
+    if (!title) return;
     setNewHabitTitle('');
     setIsAddModalOpen(false);
+    void addHabit(title, newHabitCategory);
+  };
+
+  const openEditModal = (habit: Habit, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingHabit(habit);
+    setEditHabitTitle(habit.title);
+    setEditHabitCategory(habit.category);
+  };
+
+  const handleSaveEditHabit = () => {
+    if (!editingHabit) return;
+    const title = editHabitTitle.trim();
+    if (!title) return;
+    const id = editingHabit.id;
+    setEditingHabit(null);
+    void editHabit(id, title, editHabitCategory);
   };
 
   const yearHeatmapData = useMemo(() => generateYearHeatmapData(selectedYear, activityLog), [selectedYear, activityLog]);
@@ -289,21 +158,26 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
   return (
     <div className="dashboard-layout habits-layout">
       <Sidebar isOpen={isSidebarOpen} toggleSidebar={() => setIsSidebarOpen(false)} onNavigate={onNavigate} active="habits" />
-      
+
       <div className={`dashboard-main ${isSidebarOpen ? 'shifted' : ''}`}>
         {/* Top Bar */}
         <GlowCard className="topbar">
-          <button className="topbar-toggle" onClick={() => setIsSidebarOpen(true)} title="Menu">
+          <button className="topbar-toggle" onClick={() => setIsSidebarOpen(true)} title="Menu" aria-label="Open menu">
             <Menu size={24} />
           </button>
-          <button 
-            className="topbar-pwa-btn" 
-            onClick={triggerInstall} 
+          <button
+            className="topbar-pwa-btn"
+            onClick={triggerInstall}
             title="Download / Install App to Home Screen"
+            aria-label="Install app"
           >
             <Download size={22} />
           </button>
           <h2 className="topbar-title">Habits / Tasks</h2>
+          <div className="topbar-freeze-pill" title="Streak Freezes earned at 7-day milestones">
+            <Shield size={16} />
+            <span>{streakFreezes}/{MAX_STREAK_FREEZES} Freezes</span>
+          </div>
         </GlowCard>
 
         <div className="dashboard-grid habits-stats-grid">
@@ -321,14 +195,14 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
         </div>
 
         <GlowCard className="habits-main-card">
-          <button className="add-habit-btn" onClick={() => setIsAddModalOpen(true)}>
+          <button className="add-habit-btn" onClick={openAddModal}>
             Add Habit
           </button>
 
           <div className="filters-row">
             {filters.map((filter) => (
-              <button 
-                key={filter} 
+              <button
+                key={filter}
                 className={`filter-btn ${activeFilter === filter ? 'active' : ''}`}
                 onClick={() => setActiveFilter(filter)}
               >
@@ -338,7 +212,6 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
           </div>
 
           <div className="habits-split-view">
-            
             <div className="habits-list-col">
               <h3 className="habits-col-title">My Habits ({filteredHabits.length})</h3>
               <div className="habits-scroll-area">
@@ -347,33 +220,59 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
                     No habits created yet. Click 'Add Habit' above to get started!
                   </p>
                 ) : (
-                  filteredHabits.map((habit) => (
-                    <div 
-                      key={habit.id} 
-                      className={`habit-list-item ${habit.isActive ? 'active-border' : ''}`}
-                      onClick={() => toggleHabit(habit.id)}
-                    >
-                      <div className="habit-item-left">
-                        {habit.completed ? <CheckSquare size={20} className="task-icon" /> : <Square size={20} className="task-icon" />}
-                        <div className="habit-info">
-                          <span className="habit-title">{habit.title}</span>
-                          <span className="habit-streak">( {habit.streak} Day Streak)</span>
+                  filteredHabits.map((habit) => {
+                    const milestone = getStreakMilestoneLabel(habit.streak || 0);
+                    return (
+                      <div
+                        key={habit.id}
+                        role="button"
+                        tabIndex={0}
+                        className={`habit-list-item ${habit.isActive ? 'active-border' : ''}`}
+                        onClick={() => toggleHabit(habit.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            toggleHabit(habit.id);
+                          }
+                        }}
+                      >
+                        <div className="habit-item-left">
+                          {habit.completed ? <CheckSquare size={20} className="task-icon" /> : <Square size={20} className="task-icon" />}
+                          <div className="habit-info">
+                            <span className="habit-title">{habit.title}</span>
+                            <span className="habit-streak">
+                              ( {habit.streak} Day Streak)
+                              {milestone && <span className="habit-milestone-badge">{milestone}</span>}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="habit-item-right" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                          <div className="habit-category-tag">
+                            {habit.category}
+                          </div>
+                          <button
+                            className="edit-habit-btn"
+                            title="Edit habit"
+                            aria-label={`Edit habit ${habit.title}`}
+                            onClick={(e) => openEditModal(habit, e)}
+                          >
+                            <Edit3 size={15} />
+                          </button>
+                          <button
+                            className="delete-habit-btn"
+                            title="Delete habit permanently"
+                            aria-label={`Delete habit ${habit.title}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              deleteHabit(habit.id);
+                            }}
+                          >
+                            <Trash2 size={16} />
+                          </button>
                         </div>
                       </div>
-                      <div className="habit-item-right" style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                        <div className="habit-category-tag">
-                          {habit.category}
-                        </div>
-                        <button 
-                          className="delete-habit-btn"
-                          title="Delete habit permanently"
-                          onClick={(e) => handleDeleteHabit(habit.id, e)}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -456,10 +355,8 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
                 </div>
               </div>
             </div>
-
           </div>
         </GlowCard>
-
       </div>
 
       {/* Add Habit Modal */}
@@ -468,41 +365,86 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
           <GlowCard className="modal-card" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
               <h3 className="modal-title" style={{ margin: 0 }}>Add Habit</h3>
-              <button 
+              <button
                 onClick={() => setIsAddModalOpen(false)}
                 title="Cancel"
+                aria-label="Close modal"
                 className="modal-close-btn"
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: 'var(--color-text-muted)',
-                  cursor: 'pointer',
-                  padding: '4px',
-                  borderRadius: '6px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  transition: 'color 0.2s, background-color 0.2s'
-                }}
               >
                 <X size={20} />
               </button>
             </div>
-            <input 
-              type="text" 
-              className="modal-input" 
-              placeholder="Enter Habit" 
+            <input
+              type="text"
+              className="modal-input"
+              placeholder="Enter Habit"
               value={newHabitTitle}
               onChange={(e) => setNewHabitTitle(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleAddHabit()}
               autoFocus
             />
+            <div className="modal-category-picker" role="group" aria-label="Habit category">
+              {HABIT_CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`modal-category-chip ${newHabitCategory === cat ? 'active' : ''}`}
+                  onClick={() => setNewHabitCategory(cat)}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
             <button className="modal-submit-btn" onClick={handleAddHabit}>
               Add
             </button>
           </GlowCard>
         </div>
       )}
+
+      {/* Edit Habit Modal */}
+      {editingHabit && (
+        <div className="modal-overlay" onClick={() => setEditingHabit(null)}>
+          <GlowCard className="modal-card" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
+              <h3 className="modal-title" style={{ margin: 0 }}>Edit Habit</h3>
+              <button
+                onClick={() => setEditingHabit(null)}
+                title="Cancel"
+                aria-label="Close modal"
+                className="modal-close-btn"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <input
+              type="text"
+              className="modal-input"
+              placeholder="Habit title"
+              value={editHabitTitle}
+              onChange={(e) => setEditHabitTitle(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleSaveEditHabit()}
+              autoFocus
+            />
+            <div className="modal-category-picker" role="group" aria-label="Habit category">
+              {HABIT_CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`modal-category-chip ${editHabitCategory === cat ? 'active' : ''}`}
+                  onClick={() => setEditHabitCategory(cat)}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+            <button className="modal-submit-btn" onClick={handleSaveEditHabit}>
+              Save Changes
+            </button>
+          </GlowCard>
+        </div>
+      )}
+
       <PWAInstallModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
     </div>
   );
