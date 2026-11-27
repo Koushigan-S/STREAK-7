@@ -22,7 +22,7 @@ const SignIn: FC<SignInProps> = ({ onNavigate }) => {
       const result = await signInWithPopup(auth, googleProvider);
       const user = result.user;
       console.log('Google sign-in successful:', user.uid);
-      onNavigate('dashboard', { name: user.displayName || user.email?.split('@')[0] || 'User' });
+      onNavigate('dashboard', { name: user.displayName || user.email?.split('@')[0] || 'Streak Builder' });
     } catch (err: unknown) {
       const error = err as { code?: string; message?: string };
       console.error('Google sign-in failed:', error);

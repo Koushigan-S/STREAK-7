@@ -9,6 +9,18 @@ import './HabitsTasks.css';
 import { OnNavigateFn, Habit, Task } from './types';
 import { usePWAInstall } from './usePWAInstall';
 import { PWAInstallModal } from './PWAInstallModal';
+import {
+  HABIT_CATEGORIES,
+  readStorage,
+  writeStorage,
+  getIsoDateStr,
+  getYesterdayIsoDateStr,
+  formatShortDate,
+  getDaysInYear,
+  rolloverDailyTasks,
+  rolloverDailyHabits,
+  computeBestStreak,
+} from './appUtils';
 
 export interface HabitsTasksProps {
   userName?: string;
@@ -21,24 +33,39 @@ export interface GitHubHeatmapDay {
   dateStr: string;
   count: number;
   level: number;
+  isPlaceholder?: boolean;
 }
 
 const generateYearHeatmapData = (year: number, activityLog: Record<string, number>): GitHubHeatmapDay[] => {
-  const startDate = new Date(year, 0, 1);
+  const jan1 = new Date(year, 0, 1);
+  // Align Jan 1 to Monday=0..Sunday=6 row in the 7-row column grid
+  const leadingEmpty = (jan1.getDay() + 6) % 7;
+  const totalDays = getDaysInYear(year);
   const days: GitHubHeatmapDay[] = [];
 
-  for (let i = 0; i < 364; i++) {
-    const d = new Date(startDate);
-    d.setDate(startDate.getDate() + i);
-    const dateKey = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    const count = activityLog[dateKey] || 0;
+  for (let p = 0; p < leadingEmpty; p++) {
+    days.push({
+      id: -(p + 1),
+      date: jan1,
+      dateStr: '',
+      count: 0,
+      level: 0,
+      isPlaceholder: true,
+    });
+  }
+
+  for (let i = 0; i < totalDays; i++) {
+    const d = new Date(year, 0, 1 + i);
+    const isoKey = getIsoDateStr(d);
+    const shortKey = formatShortDate(d);
+    const count = activityLog[isoKey] ?? activityLog[shortKey] ?? 0;
 
     days.push({
       id: i,
       date: d,
-      dateStr: dateKey,
+      dateStr: shortKey,
       count,
-      level: Math.min(count, 4)
+      level: Math.min(count, 4),
     });
   }
   return days;
@@ -50,36 +77,41 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
   const [newHabitTitle, setNewHabitTitle] = useState<string>('');
   const [activeFilter, setActiveFilter] = useState<string>('All');
-  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
+  const currentYear = new Date().getFullYear();
+  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [hoveredDay, setHoveredDay] = useState<GitHubHeatmapDay | null>(null);
-  
+
   const [habits, setHabits] = useState<Habit[]>(() => {
-    try {
-      const saved = localStorage.getItem('streak7_habits');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
+    const saved = readStorage<Habit[]>('streak7_habits', []);
+    const lastReset = localStorage.getItem('streak7_lastHabitResetDate');
+    const { habits: rolledHabits, didReset } = rolloverDailyHabits(saved, lastReset);
+    if (didReset) {
+      writeStorage('streak7_habits', rolledHabits);
+      localStorage.setItem('streak7_lastHabitResetDate', getIsoDateStr());
     }
-  });
-  const [tasks, setTasks] = useState<Task[]>(() => {
-    try {
-      const saved = localStorage.getItem('streak7_tasks');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
-    }
-  });
-  const [activityLog, setActivityLog] = useState<Record<string, number>>(() => {
-    try {
-      const saved = localStorage.getItem('streak7_activityLog');
-      return saved ? JSON.parse(saved) : {};
-    } catch (e) {
-      return {};
-    }
+    return rolledHabits;
   });
 
-  const filters = ['All', 'Study', 'Work', 'Health', 'Challenges'];
-  const years = [2026, 2025, 2024];
+  const [tasks, setTasks] = useState<Task[]>(() => {
+    const saved = readStorage<Task[]>('streak7_tasks', []);
+    const lastReset = localStorage.getItem('streak7_lastTaskResetDate');
+    const { tasks: rolledTasks, didReset } = rolloverDailyTasks(saved, lastReset);
+    if (didReset) {
+      writeStorage('streak7_tasks', rolledTasks);
+      localStorage.setItem('streak7_lastTaskResetDate', getIsoDateStr());
+    }
+    return rolledTasks;
+  });
+
+  const [activityLog, setActivityLog] = useState<Record<string, number>>(() =>
+    readStorage<Record<string, number>>('streak7_activityLog', {})
+  );
+  const [storedBestStreak, setStoredBestStreak] = useState<number>(() =>
+    readStorage<number>('streak7_bestStreak', 0)
+  );
+
+  const filters = ['All', ...HABIT_CATEGORIES];
+  const years = useMemo(() => [currentYear, currentYear - 1, currentYear - 2], [currentYear]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -89,17 +121,43 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
         const userDoc = await getDoc(userDocRef);
         if (userDoc.exists()) {
           const data = userDoc.data();
+          const currentToday = getIsoDateStr();
+          const patch: Record<string, unknown> = {};
+
           if (data.habits !== undefined) {
-            setHabits(data.habits);
-            localStorage.setItem('streak7_habits', JSON.stringify(data.habits));
+            const habitRollover = rolloverDailyHabits(data.habits, data.lastHabitResetDate, currentToday);
+            setHabits(habitRollover.habits);
+            writeStorage('streak7_habits', habitRollover.habits);
+            localStorage.setItem('streak7_lastHabitResetDate', currentToday);
+            if (habitRollover.didReset) {
+              patch.habits = habitRollover.habits;
+              patch.lastHabitResetDate = currentToday;
+            }
           }
+
           if (data.tasks !== undefined) {
-            setTasks(data.tasks);
-            localStorage.setItem('streak7_tasks', JSON.stringify(data.tasks));
+            const taskRollover = rolloverDailyTasks(data.tasks, data.lastTaskResetDate, currentToday);
+            setTasks(taskRollover.tasks);
+            writeStorage('streak7_tasks', taskRollover.tasks);
+            localStorage.setItem('streak7_lastTaskResetDate', currentToday);
+            if (taskRollover.didReset) {
+              patch.tasks = taskRollover.tasks;
+              patch.lastTaskResetDate = currentToday;
+            }
           }
+
           if (data.activityLog !== undefined) {
             setActivityLog(data.activityLog);
-            localStorage.setItem('streak7_activityLog', JSON.stringify(data.activityLog));
+            writeStorage('streak7_activityLog', data.activityLog);
+          }
+
+          if (data.bestStreak !== undefined) {
+            setStoredBestStreak(data.bestStreak);
+            writeStorage('streak7_bestStreak', data.bestStreak);
+          }
+
+          if (Object.keys(patch).length > 0) {
+            await setDoc(userDocRef, patch, { merge: true });
           }
         }
       } catch (err) {
@@ -110,21 +168,32 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
   }, []);
 
   const saveHabits = async (updatedHabits: Habit[], updatedActivityLog?: Record<string, number>) => {
-    setHabits(updatedHabits);
-    const newLog = updatedActivityLog || activityLog;
-    if (updatedActivityLog) setActivityLog(updatedActivityLog);
+    const todayIso = getIsoDateStr();
+    const newLog = updatedActivityLog ?? activityLog;
+    const nextBestStreak = computeBestStreak(updatedHabits, storedBestStreak);
 
-    try {
-      localStorage.setItem('streak7_habits', JSON.stringify(updatedHabits));
-      localStorage.setItem('streak7_activityLog', JSON.stringify(newLog));
-    } catch (e) {
-      console.error('LocalStorage write error:', e);
-    }
+    setHabits(updatedHabits);
+    if (updatedActivityLog) setActivityLog(updatedActivityLog);
+    if (nextBestStreak !== storedBestStreak) setStoredBestStreak(nextBestStreak);
+
+    writeStorage('streak7_habits', updatedHabits);
+    writeStorage('streak7_activityLog', newLog);
+    writeStorage('streak7_bestStreak', nextBestStreak);
+    localStorage.setItem('streak7_lastHabitResetDate', todayIso);
 
     if (!auth.currentUser) return;
     try {
       const userDocRef = doc(db, 'users', auth.currentUser.uid);
-      await setDoc(userDocRef, { habits: updatedHabits, activityLog: newLog }, { merge: true });
+      await setDoc(
+        userDocRef,
+        {
+          habits: updatedHabits,
+          activityLog: newLog,
+          bestStreak: nextBestStreak,
+          lastHabitResetDate: todayIso,
+        },
+        { merge: true }
+      );
     } catch (err) {
       console.error('Failed to save habits to Firestore:', err);
     }
@@ -132,26 +201,49 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
 
   const handleDeleteHabit = (id: number, e: React.MouseEvent) => {
     e.stopPropagation();
-    const updated = habits.filter(h => h.id !== id);
+    const updated = habits.filter((h) => h.id !== id);
     saveHabits(updated);
   };
 
   const toggleHabit = (id: number) => {
-    const todayStr = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    const todayIso = getIsoDateStr();
+    const yesterdayIso = getYesterdayIsoDateStr();
+    const shortKey = formatShortDate();
     let wasCompleted = false;
 
-    const updated = habits.map(h => {
-      if (h.id === id) {
-        wasCompleted = !h.completed;
-        const newStreak = wasCompleted ? (h.streak || 0) + 1 : Math.max(0, (h.streak || 0) - 1);
-        return { ...h, completed: wasCompleted, streak: newStreak };
+    const updated = habits.map((h) => {
+      if (h.id !== id) return h;
+
+      wasCompleted = !h.completed;
+      if (wasCompleted) {
+        const newStreak = (h.streak || 0) + 1;
+        return {
+          ...h,
+          completed: true,
+          streak: newStreak,
+          bestStreak: Math.max(h.bestStreak || 0, newStreak),
+          prevLastCompletedDate: h.lastCompletedDate,
+          lastCompletedDate: todayIso,
+        };
       }
-      return h;
+
+      const newStreak = Math.max(0, (h.streak || 0) - 1);
+      const restoredDate = h.prevLastCompletedDate ?? (newStreak > 0 ? yesterdayIso : undefined);
+      return {
+        ...h,
+        completed: false,
+        streak: newStreak,
+        lastCompletedDate: restoredDate,
+        prevLastCompletedDate: undefined,
+      };
     });
 
-    const currentCount = activityLog[todayStr] || 0;
+    const currentCount = activityLog[todayIso] ?? activityLog[shortKey] ?? 0;
     const newCount = wasCompleted ? currentCount + 1 : Math.max(0, currentCount - 1);
-    const updatedActivityLog = { ...activityLog, [todayStr]: newCount };
+    const updatedActivityLog = { ...activityLog, [todayIso]: newCount };
+    if (shortKey !== todayIso && shortKey in updatedActivityLog) {
+      delete updatedActivityLog[shortKey];
+    }
 
     saveHabits(updated, updatedActivityLog);
   };
@@ -162,10 +254,11 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
     const newHabit: Habit = {
       id: Date.now(),
       title: newHabitTitle.trim(),
-      streak: 1,
+      streak: 0,
+      bestStreak: 0,
       category,
       completed: false,
-      isActive: true
+      isActive: true,
     };
     const updated = [...habits, newHabit];
     saveHabits(updated);
@@ -182,9 +275,14 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
   const dailyProgressPercent = useMemo(() => {
     const totalItems = habits.length + tasks.length;
     if (totalItems === 0) return 0;
-    const completedItems = habits.filter(h => h.completed).length + tasks.filter(t => t.completed).length;
+    const completedItems = habits.filter((h) => h.completed).length + tasks.filter((t) => t.completed).length;
     return Math.round((completedItems / totalItems) * 100);
   }, [habits, tasks]);
+
+  const filteredHabits = useMemo(
+    () => habits.filter((h) => activeFilter === 'All' || h.category === activeFilter),
+    [habits, activeFilter]
+  );
 
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -228,7 +326,7 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
           </button>
 
           <div className="filters-row">
-            {filters.map(filter => (
+            {filters.map((filter) => (
               <button 
                 key={filter} 
                 className={`filter-btn ${activeFilter === filter ? 'active' : ''}`}
@@ -242,14 +340,14 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
           <div className="habits-split-view">
             
             <div className="habits-list-col">
-              <h3 className="habits-col-title">My Habits ({habits.filter(h => activeFilter === 'All' || h.category === activeFilter).length})</h3>
+              <h3 className="habits-col-title">My Habits ({filteredHabits.length})</h3>
               <div className="habits-scroll-area">
-                {habits.filter(h => activeFilter === 'All' || h.category === activeFilter).length === 0 ? (
+                {filteredHabits.length === 0 ? (
                   <p style={{ color: 'var(--color-text-muted)', fontSize: '0.95rem', padding: '1rem 0', margin: 0 }}>
                     No habits created yet. Click 'Add Habit' above to get started!
                   </p>
                 ) : (
-                  habits.filter(h => activeFilter === 'All' || h.category === activeFilter).map(habit => (
+                  filteredHabits.map((habit) => (
                     <div 
                       key={habit.id} 
                       className={`habit-list-item ${habit.isActive ? 'active-border' : ''}`}
@@ -282,7 +380,7 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
 
             <div className="github-heatmap-container">
               <div className="github-heatmap-header">
-                <h3 className="github-heatmap-title">{totalCompletedInYear} tasks completed in {selectedYear}</h3>
+                <h3 className="github-heatmap-title">{totalCompletedInYear} completions in {selectedYear}</h3>
               </div>
 
               <div className="github-heatmap-wrapper">
@@ -290,7 +388,7 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
                   <div className="github-heatmap-inner">
                     <div className="github-months-row">
                       <span style={{ width: '28px' }}></span>
-                      {months.map(m => (
+                      {months.map((m) => (
                         <span key={m} className="github-month-label">{m}</span>
                       ))}
                     </div>
@@ -307,22 +405,26 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
                       </div>
 
                       <div className="github-grid-52">
-                        {yearHeatmapData.map(day => (
-                          <div
-                            key={day.id}
-                            className={`github-cell level-${day.level} ${hoveredDay?.id === day.id ? 'hovered' : ''}`}
-                            onMouseEnter={() => setHoveredDay(day)}
-                            onMouseLeave={() => setHoveredDay(null)}
-                            title={`${day.count} tasks completed on ${day.dateStr}`}
-                          ></div>
-                        ))}
+                        {yearHeatmapData.map((day) =>
+                          day.isPlaceholder ? (
+                            <div key={day.id} className="github-cell placeholder" aria-hidden="true" />
+                          ) : (
+                            <div
+                              key={day.id}
+                              className={`github-cell level-${day.level} ${hoveredDay?.id === day.id ? 'hovered' : ''}`}
+                              onMouseEnter={() => setHoveredDay(day)}
+                              onMouseLeave={() => setHoveredDay(null)}
+                              title={`${day.count} completions on ${day.dateStr}`}
+                            ></div>
+                          )
+                        )}
                       </div>
                     </div>
 
                     <div className="github-heatmap-footer">
                       <span>
                         {hoveredDay ? (
-                          <strong>{hoveredDay.count} tasks completed on {hoveredDay.dateStr}</strong>
+                          <strong>{hoveredDay.count} completions on {hoveredDay.dateStr}</strong>
                         ) : (
                           'Hover over days to view completion history'
                         )}
@@ -342,7 +444,7 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
                 </div>
 
                 <div className="github-years-list">
-                  {years.map(year => (
+                  {years.map((year) => (
                     <button
                       key={year}
                       className={`github-year-btn ${selectedYear === year ? 'active' : ''}`}

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, FC } from 'react';
 import { Menu, Download } from 'lucide-react';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { db, auth } from './firebase';
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer } from 'recharts';
@@ -10,6 +10,14 @@ import './Stats.css';
 import { OnNavigateFn, RadarSubject, Habit, Task } from './types';
 import { usePWAInstall } from './usePWAInstall';
 import { PWAInstallModal } from './PWAInstallModal';
+import {
+  HABIT_CATEGORIES,
+  readStorage,
+  writeStorage,
+  getIsoDateStr,
+  rolloverDailyTasks,
+  rolloverDailyHabits,
+} from './appUtils';
 
 export interface StatsProps {
   userName?: string;
@@ -19,21 +27,27 @@ export interface StatsProps {
 const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const { isModalOpen, setIsModalOpen, triggerInstall } = usePWAInstall();
+
   const [habits, setHabits] = useState<Habit[]>(() => {
-    try {
-      const saved = localStorage.getItem('streak7_habits');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
+    const saved = readStorage<Habit[]>('streak7_habits', []);
+    const lastReset = localStorage.getItem('streak7_lastHabitResetDate');
+    const { habits: rolledHabits, didReset } = rolloverDailyHabits(saved, lastReset);
+    if (didReset) {
+      writeStorage('streak7_habits', rolledHabits);
+      localStorage.setItem('streak7_lastHabitResetDate', getIsoDateStr());
     }
+    return rolledHabits;
   });
+
   const [tasks, setTasks] = useState<Task[]>(() => {
-    try {
-      const saved = localStorage.getItem('streak7_tasks');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
+    const saved = readStorage<Task[]>('streak7_tasks', []);
+    const lastReset = localStorage.getItem('streak7_lastTaskResetDate');
+    const { tasks: rolledTasks, didReset } = rolloverDailyTasks(saved, lastReset);
+    if (didReset) {
+      writeStorage('streak7_tasks', rolledTasks);
+      localStorage.setItem('streak7_lastTaskResetDate', getIsoDateStr());
     }
+    return rolledTasks;
   });
 
   useEffect(() => {
@@ -44,13 +58,33 @@ const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
         const userDoc = await getDoc(userDocRef);
         if (userDoc.exists()) {
           const data = userDoc.data();
+          const currentToday = getIsoDateStr();
+          const patch: Record<string, unknown> = {};
+
           if (data.habits !== undefined) {
-            setHabits(data.habits);
-            localStorage.setItem('streak7_habits', JSON.stringify(data.habits));
+            const habitRollover = rolloverDailyHabits(data.habits, data.lastHabitResetDate, currentToday);
+            setHabits(habitRollover.habits);
+            writeStorage('streak7_habits', habitRollover.habits);
+            localStorage.setItem('streak7_lastHabitResetDate', currentToday);
+            if (habitRollover.didReset) {
+              patch.habits = habitRollover.habits;
+              patch.lastHabitResetDate = currentToday;
+            }
           }
+
           if (data.tasks !== undefined) {
-            setTasks(data.tasks);
-            localStorage.setItem('streak7_tasks', JSON.stringify(data.tasks));
+            const taskRollover = rolloverDailyTasks(data.tasks, data.lastTaskResetDate, currentToday);
+            setTasks(taskRollover.tasks);
+            writeStorage('streak7_tasks', taskRollover.tasks);
+            localStorage.setItem('streak7_lastTaskResetDate', currentToday);
+            if (taskRollover.didReset) {
+              patch.tasks = taskRollover.tasks;
+              patch.lastTaskResetDate = currentToday;
+            }
+          }
+
+          if (Object.keys(patch).length > 0) {
+            await setDoc(userDocRef, patch, { merge: true });
           }
         }
       } catch (err) {
@@ -62,16 +96,21 @@ const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
 
   const currentStreak = useMemo(() => {
     if (habits.length === 0) return 0;
-    const max = Math.max(...habits.map(h => h.streak || 0));
-    return max > 0 ? max : 0;
+    return Math.max(0, ...habits.map((h) => h.streak || 0));
   }, [habits]);
 
   const radarData: RadarSubject[] = useMemo(() => {
-    const categories = ['Study', 'Others', 'Challenges', 'Health', 'Work'];
-    return categories.map(cat => {
-      const catHabits = habits.filter(h => h.category === cat);
+    const categories = [
+      HABIT_CATEGORIES[0],
+      HABIT_CATEGORIES[4],
+      HABIT_CATEGORIES[3],
+      HABIT_CATEGORIES[2],
+      HABIT_CATEGORIES[1],
+    ];
+    return categories.map((cat) => {
+      const catHabits = habits.filter((h) => h.category === cat);
       if (catHabits.length === 0) return { subject: cat, A: 0, fullMark: 100 };
-      const completed = catHabits.filter(h => h.completed).length;
+      const completed = catHabits.filter((h) => h.completed).length;
       return { subject: cat, A: Math.round((completed / catHabits.length) * 100), fullMark: 100 };
     });
   }, [habits]);
@@ -79,19 +118,19 @@ const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
   const dailyProgressPercent = useMemo(() => {
     const totalItems = habits.length + tasks.length;
     if (totalItems === 0) return 0;
-    const completedItems = habits.filter(h => h.completed).length + tasks.filter(t => t.completed).length;
+    const completedItems = habits.filter((h) => h.completed).length + tasks.filter((t) => t.completed).length;
     return Math.round((completedItems / totalItems) * 100);
   }, [habits, tasks]);
 
   const completedList = useMemo(() => {
-    const habitTitles = habits.filter(h => h.completed).map(h => h.title);
-    const taskTitles = tasks.filter(t => t.completed).map(t => t.title);
+    const habitTitles = habits.filter((h) => h.completed).map((h) => h.title);
+    const taskTitles = tasks.filter((t) => t.completed).map((t) => t.title);
     return [...habitTitles, ...taskTitles];
   }, [habits, tasks]);
 
   const yetToCompleteList = useMemo(() => {
-    const habitTitles = habits.filter(h => !h.completed).map(h => h.title);
-    const taskTitles = tasks.filter(t => !t.completed).map(t => t.title);
+    const habitTitles = habits.filter((h) => !h.completed).map((h) => h.title);
+    const taskTitles = tasks.filter((t) => !t.completed).map((t) => t.title);
     return [...habitTitles, ...taskTitles];
   }, [habits, tasks]);
 
@@ -118,7 +157,7 @@ const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
 
         {/* Header Row */}
         <div className="stats-header-row">
-          <h1 className="stats-greeting">{userName || 'Name'}, here's a look at your journey so far</h1>
+          <h1 className="stats-greeting">{userName || 'Streak Builder'}, here's a look at your journey so far</h1>
           <GlowCard className="stat-card streak-card">
             <h3 className="stat-title">Current Streak</h3>
             <p className="stat-value">{currentStreak}</p>

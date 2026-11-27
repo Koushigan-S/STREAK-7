@@ -9,6 +9,7 @@ import './Diary.css';
 import { OnNavigateFn, DiaryEntry } from './types';
 import { usePWAInstall } from './usePWAInstall';
 import { PWAInstallModal } from './PWAInstallModal';
+import { readStorage, writeStorage, formatLongDate, formatDiaryTitle } from './appUtils';
 
 export interface DiaryProps {
   userName?: string;
@@ -27,40 +28,35 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
   const { isModalOpen, setIsModalOpen, triggerInstall } = usePWAInstall();
   const [isCalendarOpen, setIsCalendarOpen] = useState<boolean>(false);
   const [calendarView, setCalendarView] = useState<CalendarView>('days');
-  const [currentDate, setCurrentDate] = useState<Date>(new Date());
+  const [currentDate, setCurrentDate] = useState<Date>(() => new Date());
   const [selectedFilterDate, setSelectedFilterDate] = useState<string | null>(null);
   const [newEntryText, setNewEntryText] = useState<string>('');
-  const [entries, setEntries] = useState<DiaryEntry[]>(() => {
-    try {
-      const saved = localStorage.getItem('streak7_diaryEntries');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
-    }
-  });
+  const [entries, setEntries] = useState<DiaryEntry[]>(() =>
+    readStorage<DiaryEntry[]>('streak7_diaryEntries', [])
+  );
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [viewingEntry, setViewingEntry] = useState<DiaryEntry | null>(null);
   const [editingEntry, setEditingEntry] = useState<DiaryEntry | null>(null);
   const [editText, setEditText] = useState<string>('');
-  
+
   const calendarRef = useRef<HTMLDivElement | null>(null);
   const carouselTrackRef = useRef<HTMLDivElement | null>(null);
 
-  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  const today = useMemo(() => new Date(), []);
+  const months = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+  const today = new Date();
   const currentRealYear = today.getFullYear();
 
-  const isEntryFromToday = (entryDate: string) => {
-    const todayStr = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-    return entryDate === todayStr;
-  };
-  
-  // Real-time years: up to present year only (no future years)
-  const years = useMemo(() => {
-    const startYear = 2020;
-    const count = Math.max(1, currentRealYear - startYear + 1);
-    return Array.from({ length: count }, (_, i) => startYear + i);
-  }, [currentRealYear]);
+  const isEntryFromToday = (entryDate: string) => entryDate === formatLongDate(new Date());
+
+  // Real-time years up to the current calendar year
+  const startYear = 2020;
+  const years = Array.from(
+    { length: Math.max(1, currentRealYear - startYear + 1) },
+    (_, i) => startYear + i
+  );
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -69,9 +65,9 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
         const userDocRef = doc(db, 'users', user.uid);
         const userDoc = await getDoc(userDocRef);
         if (userDoc.exists() && userDoc.data().diaryEntries !== undefined) {
-          const diaryData = userDoc.data().diaryEntries;
+          const diaryData = userDoc.data().diaryEntries as DiaryEntry[];
           setEntries(diaryData);
-          localStorage.setItem('streak7_diaryEntries', JSON.stringify(diaryData));
+          writeStorage('streak7_diaryEntries', diaryData);
         }
       } catch (err) {
         console.error('Failed to load diary entries from Firestore:', err);
@@ -91,59 +87,47 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleAddEntry = async () => {
-    if (!newEntryText.trim()) return;
-    const newEntry: DiaryEntry = {
-      id: Date.now(),
-      date: new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-      title: newEntryText.trim().slice(0, 25) + '...',
-      snippet: newEntryText.trim()
-    };
-
-    const updatedEntries = [newEntry, ...entries];
+  const persistEntries = async (updatedEntries: DiaryEntry[]) => {
     setEntries(updatedEntries);
-    setNewEntryText('');
-
-    try {
-      localStorage.setItem('streak7_diaryEntries', JSON.stringify(updatedEntries));
-    } catch (e) {
-      console.error('LocalStorage write error:', e);
-    }
+    writeStorage('streak7_diaryEntries', updatedEntries);
 
     if (!auth.currentUser) return;
     try {
       const userDocRef = doc(db, 'users', auth.currentUser.uid);
       await setDoc(userDocRef, { diaryEntries: updatedEntries }, { merge: true });
     } catch (err) {
-      console.error('Failed to save diary entry to Firestore:', err);
+      console.error('Failed to sync diary entries to Firestore:', err);
     }
+  };
+
+  const handleAddEntry = async () => {
+    const trimmed = newEntryText.trim();
+    if (!trimmed) return;
+    const newEntry: DiaryEntry = {
+      id: Date.now(),
+      date: formatLongDate(),
+      title: formatDiaryTitle(trimmed, 25),
+      snippet: trimmed,
+    };
+
+    setNewEntryText('');
+    await persistEntries([newEntry, ...entries]);
   };
 
   const handleDeleteEntry = async (entryId: number, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    const target = entries.find(item => item.id === entryId);
-    if (!target || !isEntryFromToday(target.date)) return; // Strictly only allow deleting today's entry
+    const target = entries.find((item) => item.id === entryId);
+    if (!target || !isEntryFromToday(target.date)) return;
 
-    const updatedEntries = entries.filter(item => item.id !== entryId);
-    setEntries(updatedEntries);
-    try {
-      localStorage.setItem('streak7_diaryEntries', JSON.stringify(updatedEntries));
-    } catch (err) {}
+    const updatedEntries = entries.filter((item) => item.id !== entryId);
     if (viewingEntry?.id === entryId) setViewingEntry(null);
     if (editingEntry?.id === entryId) setEditingEntry(null);
-
-    if (!auth.currentUser) return;
-    try {
-      const userDocRef = doc(db, 'users', auth.currentUser.uid);
-      await setDoc(userDocRef, { diaryEntries: updatedEntries }, { merge: true });
-    } catch (err) {
-      console.error('Failed to delete entry from Firestore:', err);
-    }
+    await persistEntries(updatedEntries);
   };
 
   const handleStartEdit = (entry: DiaryEntry, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    if (!isEntryFromToday(entry.date)) return; // Strictly only present day's entry
+    if (!isEntryFromToday(entry.date)) return;
     setEditingEntry(entry);
     setEditText(entry.snippet);
     setViewingEntry(null);
@@ -154,35 +138,23 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
     const updatedText = editText.trim();
     if (!updatedText) return;
 
-    const updatedEntries = entries.map(item => {
-      if (item.id === editingEntry.id) {
-        return {
-          ...item,
-          title: updatedText.slice(0, 25) + '...',
-          snippet: updatedText
-        };
-      }
-      return item;
-    });
+    const updatedEntries = entries.map((item) =>
+      item.id === editingEntry.id
+        ? {
+            ...item,
+            title: formatDiaryTitle(updatedText, 25),
+            snippet: updatedText,
+          }
+        : item
+    );
 
-    setEntries(updatedEntries);
     setEditingEntry(null);
-
-    if (!auth.currentUser) return;
-    try {
-      const userDocRef = doc(db, 'users', auth.currentUser.uid);
-      await setDoc(userDocRef, { diaryEntries: updatedEntries }, { merge: true });
-    } catch (err) {
-      console.error('Failed to save rewritten entry to Firestore:', err);
-    }
+    await persistEntries(updatedEntries);
   };
 
-  const isCurrentOrFutureMonth = useMemo(() => {
-    return (
-      currentDate.getFullYear() > today.getFullYear() ||
-      (currentDate.getFullYear() === today.getFullYear() && currentDate.getMonth() >= today.getMonth())
-    );
-  }, [currentDate, today]);
+  const isCurrentOrFutureMonth =
+    currentDate.getFullYear() > today.getFullYear() ||
+    (currentDate.getFullYear() === today.getFullYear() && currentDate.getMonth() >= today.getMonth());
 
   const handleMonthSelect = (monthIndex: number) => {
     if (currentDate.getFullYear() === today.getFullYear() && monthIndex > today.getMonth()) {
@@ -254,7 +226,7 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
     if (!isCurrentMonth) return false;
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
-    
+
     const dayDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), dayNum);
     dayDate.setHours(0, 0, 0, 0);
 
@@ -264,20 +236,15 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
   const isSelectedDay = (dayNum: number, isCurrentMonth: boolean) => {
     if (!isCurrentMonth || !selectedFilterDate) return false;
     const d = new Date(currentDate.getFullYear(), currentDate.getMonth(), dayNum);
-    const dStr = d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-    return selectedFilterDate === dStr;
+    return selectedFilterDate === formatLongDate(d);
   };
 
   const handleDayClick = (dayNum: number, isCurrentMonth: boolean) => {
-    if (!isCurrentMonth) return;
-    if (isFutureDay(dayNum, isCurrentMonth)) return;
-
+    if (!isCurrentMonth || isFutureDay(dayNum, isCurrentMonth)) return;
     const d = new Date(currentDate.getFullYear(), currentDate.getMonth(), dayNum);
-    const dStr = d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-    setSelectedFilterDate(dStr);
-    
-    setCurrentDate(new Date());
+    setSelectedFilterDate(formatLongDate(d));
     setIsCalendarOpen(false);
+    setCalendarView('days');
   };
 
   const handleClearFilter = () => {
@@ -287,23 +254,13 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
 
   const filteredEntries = useMemo(() => {
     if (!selectedFilterDate) return entries;
-    return entries.filter(e => e.date === selectedFilterDate);
+    return entries.filter((e) => e.date === selectedFilterDate);
   }, [entries, selectedFilterDate]);
 
   const scrollCarousel = (direction: 'left' | 'right') => {
     if (!carouselTrackRef.current) return;
     const amount = direction === 'left' ? -320 : 320;
     carouselTrackRef.current.scrollBy({ left: amount, behavior: 'smooth' });
-  };
-
-  const handleMouseMoveOnTrack = (e: React.MouseEvent<HTMLDivElement>) => {
-    const track = carouselTrackRef.current;
-    if (!track) return;
-    const rect = track.getBoundingClientRect();
-    const mouseX = e.clientX - rect.left;
-    const percentage = Math.max(0, Math.min(1, mouseX / rect.width));
-    const maxScroll = track.scrollWidth - track.clientWidth;
-    track.scrollLeft = percentage * maxScroll;
   };
 
   return (
@@ -432,7 +389,7 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
 
                 {calendarView === 'years' && (
                   <div className="calendar-dropdown year-dropdown">
-                    {years.map(y => (
+                    {years.map((y) => (
                       <div 
                         key={y} 
                         className={`dropdown-item ${currentDate.getFullYear() === y ? 'active-white' : ''}`}
@@ -447,13 +404,19 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
             )}
           </div>
 
-          {/* Diary Entries Carousel / No Entries Box */}
+          {/* Diary Entries Carousel / Empty State */}
           {filteredEntries.length === 0 ? (
             <div className="no-entries-box">
-              <p>No Entires were made on that day by you</p>
-              <button className="reset-filter-btn" onClick={handleClearFilter}>
-                Show All Diary Entries
-              </button>
+              <p>
+                {selectedFilterDate
+                  ? `No entries were made on ${selectedFilterDate}.`
+                  : 'No diary entries yet. Write your first reflection above!'}
+              </p>
+              {selectedFilterDate && (
+                <button className="reset-filter-btn" onClick={handleClearFilter}>
+                  Show All Diary Entries
+                </button>
+              )}
             </div>
           ) : (
             <>
@@ -465,7 +428,6 @@ const Diary: FC<DiaryProps> = ({ onNavigate }) => {
                 <div 
                   className="past-entries-carousel-track" 
                   ref={carouselTrackRef}
-                  onMouseMove={handleMouseMoveOnTrack}
                 >
                   {filteredEntries.map((entry: DiaryEntry, index: number) => (
                     <div 

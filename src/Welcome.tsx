@@ -15,7 +15,7 @@ const Welcome: FC<WelcomeProps> = ({ onNavigate, userName }) => {
         <div className="welcome-content">
           <h2 className="welcome-title">Welcome!</h2>
           <p className="welcome-to">to</p>
-          <h2 className="welcome-name">{userName || 'Name'}</h2>
+          <h2 className="welcome-name">{userName || 'Streak Builder'}</h2>
           
           <div className="signin-header" style={{ marginTop: '2rem' }}>
             <h1 className="signin-logo">STREAK 7</h1>

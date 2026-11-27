@@ -17,18 +17,18 @@
 .settings-avatar-circle {
   width: 140px;
   height: 140px;
-  background-color: rgba(59, 94, 83, 0.12);
-  border: 2px solid var(--color-primary, #3B5E53);
+  background-color: var(--color-primary-light);
+  border: 2px solid var(--color-primary);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--color-primary, #3B5E53);
+  color: var(--color-primary);
   font-size: 4.5rem;
   font-weight: 500;
   font-family: var(--font-heading);
   margin-bottom: 3rem;
-  box-shadow: 0 4px 20px -2px rgba(59, 94, 83, 0.15);
+  box-shadow: 0 4px 20px -2px var(--glow-color-1);
 }
 
 /* Display Name Card */
@@ -184,20 +184,20 @@
 
 .display-name-input {
   width: 100%;
-  background-color: var(--color-bg, #F7F6F2);
-  border: 1px solid rgba(30, 37, 34, 0.12);
+  background-color: var(--color-bg);
+  border: 1.5px solid var(--color-border);
   border-radius: 10px;
   padding: 1rem;
   font-size: 1.15rem;
   font-weight: 500;
-  color: var(--color-text-main, #1E2522);
+  color: var(--color-text-main);
   outline: none;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .display-name-input:focus {
-  border-color: var(--color-primary, #3B5E53);
-  box-shadow: 0 0 0 3px rgba(59, 94, 83, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--glow-color-1);
 }
 
 /* Buttons */

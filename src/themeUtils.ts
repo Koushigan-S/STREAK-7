@@ -1,25 +1,38 @@
 import creatureGreen from './assets/creature.png';
 import creatureOrange from './assets/creature-oranage.png';
+import { ThemePalette } from './types';
 
-export const updateFavicon = (themeKey: string) => {
+export const getSavedTheme = (): ThemePalette => {
   try {
-    let faviconLink = document.querySelector("link[rel~='icon']") as HTMLLinkElement;
+    const saved = localStorage.getItem('streak7_theme_palette');
+    return saved === 'green' ? 'green' : 'naruto';
+  } catch {
+    return 'naruto';
+  }
+};
+
+export const applyTheme = (themeKey: ThemePalette): void => {
+  try {
+    document.documentElement.setAttribute('data-theme', themeKey);
+    localStorage.setItem('streak7_theme_palette', themeKey);
+
+    let faviconLink = document.querySelector("link[rel~='icon']") as HTMLLinkElement | null;
     if (!faviconLink) {
       faviconLink = document.createElement('link');
       faviconLink.rel = 'icon';
       document.head.appendChild(faviconLink);
     }
     faviconLink.href = themeKey === 'naruto' ? creatureOrange : creatureGreen;
-  } catch (e) {
-    console.error('Error updating favicon:', e);
+
+    const themeMeta = document.querySelector("meta[name='theme-color']") as HTMLMetaElement | null;
+    if (themeMeta) {
+      themeMeta.content = themeKey === 'naruto' ? '#FF6B00' : '#58CC02';
+    }
+  } catch (err) {
+    console.error('Error applying theme:', err);
   }
 };
 
 export const getCreatureImage = (): string => {
-  try {
-    const theme = localStorage.getItem('streak7_theme_palette') || 'naruto';
-    return theme === 'naruto' ? creatureOrange : creatureGreen;
-  } catch (e) {
-    return creatureOrange;
-  }
+  return getSavedTheme() === 'naruto' ? creatureOrange : creatureGreen;
 };

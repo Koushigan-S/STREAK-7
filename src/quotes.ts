@@ -37,25 +37,7 @@ export const getDailyQuote = (): Quote => {
   const diff = now.getTime() - start.getTime();
   const oneDay = 1000 * 60 * 60 * 24;
   const dayOfYear = Math.floor(diff / oneDay);
-  
+
   const index = dayOfYear % curatedQuotes.length;
   return curatedQuotes[index];
-};
-
-export const fetchNewQuote = async (): Promise<Quote> => {
-  try {
-    const response = await fetch('https://dummyjson.com/quotes/random', { method: 'GET' });
-    if (response.ok) {
-      const data = await response.json();
-      if (data && data.quote && data.author) {
-        return { quote: data.quote, author: data.author };
-      }
-    }
-  } catch (err) {
-    console.warn('Quote API offline or blocked, switching to curated quote engine:', err);
-  }
-
-  // Fallback to random item from curatedQuotes
-  const randomIndex = Math.floor(Math.random() * curatedQuotes.length);
-  return curatedQuotes[randomIndex];
 };

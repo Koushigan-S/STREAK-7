@@ -8,6 +8,8 @@ export type ViewType =
   | 'stats' 
   | 'settings';
 
+export type ThemePalette = 'naruto' | 'green';
+
 export interface NavigateData {
   name?: string;
 }
@@ -25,9 +27,12 @@ export interface Habit {
   id: number;
   title: string;
   streak: number;
+  bestStreak?: number;
   category: string;
   completed: boolean;
   isActive?: boolean;
+  lastCompletedDate?: string;
+  prevLastCompletedDate?: string;
 }
 
 export interface DiaryEntry {

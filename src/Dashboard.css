@@ -156,7 +156,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: #FFFFFF;
+  background: var(--color-bg);
   border: 1.5px solid var(--color-primary);
   padding: 0.75rem 1rem;
   border-radius: 10px;
@@ -165,36 +165,36 @@
 }
 
 .task-item:hover {
-  background: #F8FAFC;
+  background: var(--color-surface-elevated);
   border-color: var(--color-primary);
   box-shadow: 0 2px 8px var(--glow-color-1);
   transform: translateY(-1px);
 }
 
 .task-item:active, .task-item:focus {
-  background: #F1F5F9;
+  background: var(--color-surface-elevated);
   border-color: var(--color-primary);
 }
 
 .task-red-border {
   border-color: var(--color-primary);
-  background: #FFFFFF;
+  background: var(--color-bg);
 }
 
 .task-title {
   font-size: 0.95rem;
-  color: #1E2522 !important;
+  color: var(--color-text-main);
   font-weight: 600;
 }
 
 .task-item.completed {
-  background: #F1F5F9;
-  border-color: #CBD5E1;
-  opacity: 0.85;
+  background: var(--color-surface-elevated);
+  border-color: var(--color-border);
+  opacity: 0.8;
 }
 
 .task-item.completed .task-title {
-  color: #475569 !important;
+  color: var(--color-text-muted);
   text-decoration: line-through;
 }
 
@@ -272,7 +272,7 @@
 /* Main Dashboard Top Bar */
 .topbar {
   margin-bottom: 2rem;
-  border-color: rgba(30, 37, 34, 0.08);
+  border-color: var(--color-border);
 }
 .topbar .glow-card-content {
   display: flex;
@@ -284,8 +284,8 @@
 }
 
 .topbar-toggle, .topbar-pwa-btn {
-  background: var(--color-bg, #F7F6F2);
-  border: 1px solid rgba(30, 37, 34, 0.08);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
   width: 44px;
   height: 44px;
@@ -293,19 +293,19 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  color: var(--color-primary, #3B5E53);
+  color: var(--color-primary);
   transition: all 0.2s ease;
   flex-shrink: 0;
 }
 
 .topbar-toggle:hover, .topbar-pwa-btn:hover {
-  background-color: rgba(59, 94, 83, 0.12);
-  border-color: var(--color-primary, #3B5E53);
+  background-color: var(--color-primary-light);
+  border-color: var(--color-primary);
   transform: translateY(-1px) scale(1.04);
 }
 
 .topbar-title {
-  color: var(--color-heading, #1E2522);
+  color: var(--color-heading);
   font-family: var(--font-heading);
   font-size: clamp(1.1rem, 4vw, 1.5rem);
   font-weight: 700;
@@ -318,11 +318,11 @@
   width: 100%;
   flex-grow: 1;
   min-height: 120px;
-  background: var(--color-bg, #F7F6F2);
-  border: 1px solid rgba(30, 37, 34, 0.1);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
   padding: 1rem;
-  color: var(--color-text-main, #1E2522);
+  color: var(--color-text-main);
   font-family: inherit;
   font-size: 0.95rem;
   resize: none;
@@ -331,11 +331,11 @@
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 .diary-textarea::placeholder {
-  color: var(--color-text-muted, #687771);
+  color: var(--color-text-muted);
 }
 .diary-textarea:focus {
-  border-color: var(--color-primary, #3B5E53);
-  box-shadow: 0 0 0 3px rgba(59, 94, 83, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--glow-color-1);
 }
 
 /* Entry Added Success State inside Textarea */

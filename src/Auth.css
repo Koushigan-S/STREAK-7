@@ -233,9 +233,9 @@
   gap: 0.75rem;
   width: 100%;
   padding: 0.85rem;
-  background-color: var(--color-bg, #F7F6F2);
-  color: var(--color-text-main, #1E2522);
-  border: 1px solid rgba(30, 37, 34, 0.12);
+  background-color: var(--color-bg, #12161A);
+  color: var(--color-text-main, #F1F5F9);
+  border: 1.5px solid var(--color-border, #2B3642);
   border-radius: 10px;
   font-size: 1rem;
   font-weight: 500;
@@ -243,9 +243,15 @@
   transition: background-color 0.2s, border-color 0.2s;
 }
 
-.google-btn:hover {
-  background-color: #EFECE6;
-  border-color: rgba(30, 37, 34, 0.2);
+.google-btn:hover:not(:disabled) {
+  background-color: var(--color-surface-elevated, #242E36);
+  border-color: var(--color-primary);
+  color: var(--color-text-main, #F1F5F9);
+}
+
+.google-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
 }
 
 .auth-divider {

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, FC } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, FC } from 'react';
 import { Menu, CheckSquare, Square, Trash2, Download } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -6,70 +6,132 @@ import { db, auth } from './firebase';
 import Sidebar from './Sidebar';
 import GlowCard from './GlowCard';
 import './Dashboard.css';
-import { OnNavigateFn, Task, Habit } from './types';
+import { OnNavigateFn, Task, Habit, DiaryEntry } from './types';
 import { getDailyQuote, Quote } from './quotes';
 import { usePWAInstall } from './usePWAInstall';
 import { PWAInstallModal } from './PWAInstallModal';
+import {
+  readStorage,
+  writeStorage,
+  getIsoDateStr,
+  formatLongDate,
+  rolloverDailyTasks,
+  rolloverDailyHabits,
+  computeBestStreak,
+  formatDiaryTitle,
+} from './appUtils';
 
 export interface DashboardProps {
   userName?: string;
   onNavigate: OnNavigateFn;
 }
 
-const getTodayDateStr = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-
 const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const { isModalOpen, setIsModalOpen, triggerInstall } = usePWAInstall();
+
   const [tasks, setTasks] = useState<Task[]>(() => {
-    try {
-      const todayStr = getTodayDateStr();
-      const lastReset = localStorage.getItem('streak7_lastTaskResetDate');
-      if (lastReset && lastReset !== todayStr) {
-        localStorage.setItem('streak7_tasks', JSON.stringify([]));
-        localStorage.setItem('streak7_lastTaskResetDate', todayStr);
-        return [];
-      }
-      const saved = localStorage.getItem('streak7_tasks');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
+    const saved = readStorage<Task[]>('streak7_tasks', []);
+    const lastReset = localStorage.getItem('streak7_lastTaskResetDate');
+    const { tasks: rolledTasks, didReset } = rolloverDailyTasks(saved, lastReset);
+    if (didReset) {
+      writeStorage('streak7_tasks', rolledTasks);
+      localStorage.setItem('streak7_lastTaskResetDate', getIsoDateStr());
     }
+    return rolledTasks;
   });
+
   const [habits, setHabits] = useState<Habit[]>(() => {
-    try {
-      const saved = localStorage.getItem('streak7_habits');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
+    const saved = readStorage<Habit[]>('streak7_habits', []);
+    const lastReset = localStorage.getItem('streak7_lastHabitResetDate');
+    const { habits: rolledHabits, didReset } = rolloverDailyHabits(saved, lastReset);
+    if (didReset) {
+      writeStorage('streak7_habits', rolledHabits);
+      localStorage.setItem('streak7_lastHabitResetDate', getIsoDateStr());
     }
+    return rolledHabits;
   });
+
+  const [activityLog, setActivityLog] = useState<Record<string, number>>(() =>
+    readStorage<Record<string, number>>('streak7_activityLog', {})
+  );
+  const [storedBestStreak, setStoredBestStreak] = useState<number>(() =>
+    readStorage<number>('streak7_bestStreak', 0)
+  );
   const [newTaskTitle, setNewTaskTitle] = useState<string>('');
   const [showAddTaskInput, setShowAddTaskInput] = useState<boolean>(false);
   const [diaryInput, setDiaryInput] = useState<string>('');
+  const [isEntryAdded, setIsEntryAdded] = useState<boolean>(false);
+  const entryToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const currentQuote: Quote = useMemo(() => getDailyQuote(), []);
 
-  useEffect(() => {
-    const todayStr = getTodayDateStr();
-    const lastReset = localStorage.getItem('streak7_lastTaskResetDate');
-    if (lastReset && lastReset !== todayStr) {
-      saveTasksToFirestore([]);
-      localStorage.setItem('streak7_lastTaskResetDate', todayStr);
-    }
+  const saveTasksToFirestore = useCallback(
+    async (updatedTasks: Task[], updatedLog?: Record<string, number>) => {
+      const todayStr = getIsoDateStr();
+      const logToSave = updatedLog ?? activityLog;
+      setTasks(updatedTasks);
+      if (updatedLog) setActivityLog(updatedLog);
 
-    // Set timer for sharp 12:00 AM Midnight reset
+      writeStorage('streak7_tasks', updatedTasks);
+      localStorage.setItem('streak7_lastTaskResetDate', todayStr);
+      if (updatedLog) writeStorage('streak7_activityLog', updatedLog);
+
+      if (!auth.currentUser) return;
+      try {
+        const userDocRef = doc(db, 'users', auth.currentUser.uid);
+        await setDoc(
+          userDocRef,
+          {
+            tasks: updatedTasks,
+            lastTaskResetDate: todayStr,
+            ...(updatedLog ? { activityLog: logToSave } : {}),
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        console.error('Firestore save error:', err);
+      }
+    },
+    [activityLog]
+  );
+
+  useEffect(() => {
+    // Schedule sharp 12:00 AM midnight rollover for both tasks and habits
     const now = new Date();
     const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
     const msUntilMidnight = nextMidnight.getTime() - now.getTime();
 
-    const midnightTimer = setTimeout(() => {
-      const newTodayStr = getTodayDateStr();
-      saveTasksToFirestore([]);
+    const midnightTimer = setTimeout(async () => {
+      const newTodayStr = getIsoDateStr();
+      const rolledHabitsResult = rolloverDailyHabits(
+        readStorage<Habit[]>('streak7_habits', []),
+        localStorage.getItem('streak7_lastHabitResetDate'),
+        newTodayStr
+      );
+      setTasks([]);
+      setHabits(rolledHabitsResult.habits);
+      writeStorage('streak7_tasks', []);
+      writeStorage('streak7_habits', rolledHabitsResult.habits);
       localStorage.setItem('streak7_lastTaskResetDate', newTodayStr);
+      localStorage.setItem('streak7_lastHabitResetDate', newTodayStr);
+
+      if (auth.currentUser) {
+        try {
+          await setDoc(
+            doc(db, 'users', auth.currentUser.uid),
+            {
+              tasks: [],
+              lastTaskResetDate: newTodayStr,
+              habits: rolledHabitsResult.habits,
+              lastHabitResetDate: newTodayStr,
+            },
+            { merge: true }
+          );
+        } catch (err) {
+          console.error('Midnight Firestore reset error:', err);
+        }
+      }
     }, msUntilMidnight);
 
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -79,60 +141,83 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
         const userDoc = await getDoc(userDocRef);
         if (userDoc.exists()) {
           const data = userDoc.data();
-          const firestoreResetDate = data.lastTaskResetDate;
-          const currentToday = getTodayDateStr();
+          const currentToday = getIsoDateStr();
+          const patch: Record<string, unknown> = {};
 
-          if (firestoreResetDate && firestoreResetDate !== currentToday) {
-            setTasks([]);
-            localStorage.setItem('streak7_tasks', JSON.stringify([]));
+          if (data.tasks !== undefined) {
+            const taskRollover = rolloverDailyTasks(data.tasks, data.lastTaskResetDate, currentToday);
+            setTasks(taskRollover.tasks);
+            writeStorage('streak7_tasks', taskRollover.tasks);
             localStorage.setItem('streak7_lastTaskResetDate', currentToday);
-            await setDoc(userDocRef, { tasks: [], lastTaskResetDate: currentToday }, { merge: true });
-          } else if (data.tasks !== undefined) {
-            setTasks(data.tasks);
-            localStorage.setItem('streak7_tasks', JSON.stringify(data.tasks));
+            if (taskRollover.didReset) {
+              patch.tasks = taskRollover.tasks;
+              patch.lastTaskResetDate = currentToday;
+            }
           }
+
           if (data.habits !== undefined) {
-            setHabits(data.habits);
-            localStorage.setItem('streak7_habits', JSON.stringify(data.habits));
+            const habitRollover = rolloverDailyHabits(data.habits, data.lastHabitResetDate, currentToday);
+            setHabits(habitRollover.habits);
+            writeStorage('streak7_habits', habitRollover.habits);
+            localStorage.setItem('streak7_lastHabitResetDate', currentToday);
+            if (habitRollover.didReset) {
+              patch.habits = habitRollover.habits;
+              patch.lastHabitResetDate = currentToday;
+            }
+          }
+
+          if (data.activityLog !== undefined) {
+            setActivityLog(data.activityLog);
+            writeStorage('streak7_activityLog', data.activityLog);
+          }
+
+          if (data.bestStreak !== undefined) {
+            setStoredBestStreak(data.bestStreak);
+            writeStorage('streak7_bestStreak', data.bestStreak);
+          }
+
+          if (data.diaryEntries !== undefined) {
+            writeStorage('streak7_diaryEntries', data.diaryEntries);
+          }
+
+          if (Object.keys(patch).length > 0) {
+            await setDoc(userDocRef, patch, { merge: true });
           }
         }
       } catch (err) {
         console.error('Firestore load error:', err);
       }
     });
+
     return () => {
       clearTimeout(midnightTimer);
       unsubscribe();
+      if (entryToastTimerRef.current) clearTimeout(entryToastTimerRef.current);
     };
   }, []);
 
-  const saveTasksToFirestore = async (updatedTasks: Task[]) => {
-    const todayStr = getTodayDateStr();
-    setTasks(updatedTasks);
-    try {
-      localStorage.setItem('streak7_tasks', JSON.stringify(updatedTasks));
-      localStorage.setItem('streak7_lastTaskResetDate', todayStr);
-    } catch (e) {
-      console.error('LocalStorage write error:', e);
-    }
-    if (!auth.currentUser) return;
-    try {
-      const userDocRef = doc(db, 'users', auth.currentUser.uid);
-      await setDoc(userDocRef, { tasks: updatedTasks, lastTaskResetDate: todayStr }, { merge: true });
-    } catch (err) {
-      console.error('Firestore save error:', err);
-    }
-  };
-
   const handleDeleteTask = (id: number, e: React.MouseEvent) => {
     e.stopPropagation();
-    const updated = tasks.filter(t => t.id !== id);
+    const updated = tasks.filter((t) => t.id !== id);
     saveTasksToFirestore(updated);
   };
 
   const toggleTask = (id: number) => {
-    const updated = tasks.map(t => t.id === id ? { ...t, completed: !t.completed } : t);
-    saveTasksToFirestore(updated);
+    const todayIso = getIsoDateStr();
+    let wasCompleted = false;
+    const updated = tasks.map((t) => {
+      if (t.id === id) {
+        wasCompleted = !t.completed;
+        return { ...t, completed: wasCompleted };
+      }
+      return t;
+    });
+
+    const currentCount = activityLog[todayIso] || 0;
+    const newCount = wasCompleted ? currentCount + 1 : Math.max(0, currentCount - 1);
+    const updatedLog = { ...activityLog, [todayIso]: newCount };
+
+    saveTasksToFirestore(updated, updatedLog);
   };
 
   const handleAddTask = () => {
@@ -141,7 +226,7 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
       id: Date.now(),
       title: newTaskTitle.trim(),
       completed: false,
-      isRed: true
+      isRed: true,
     };
     const updated = [...tasks, newTask];
     saveTasksToFirestore(updated);
@@ -149,34 +234,32 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
     setShowAddTaskInput(false);
   };
 
-  const [isEntryAdded, setIsEntryAdded] = useState<boolean>(false);
-
   const handleAddDiaryEntry = async () => {
-    if (!diaryInput.trim()) return;
-    
     const textToSave = diaryInput.trim();
-    const newEntry = {
+    if (!textToSave) return;
+
+    const newEntry: DiaryEntry = {
       id: Date.now(),
-      date: new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-      title: textToSave.length > 28 ? textToSave.slice(0, 28) + '...' : textToSave,
-      snippet: textToSave
+      date: formatLongDate(),
+      title: formatDiaryTitle(textToSave, 28),
+      snippet: textToSave,
     };
 
-    let existingEntries: Array<{ id: number; date: string; title: string; snippet: string }> = [];
-    try {
-      const saved = localStorage.getItem('streak7_diaryEntries');
-      existingEntries = saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      existingEntries = [];
+    let existingEntries = readStorage<DiaryEntry[]>('streak7_diaryEntries', []);
+
+    if (auth.currentUser && existingEntries.length === 0) {
+      try {
+        const snap = await getDoc(doc(db, 'users', auth.currentUser.uid));
+        if (snap.exists() && Array.isArray(snap.data().diaryEntries)) {
+          existingEntries = snap.data().diaryEntries as DiaryEntry[];
+        }
+      } catch (err) {
+        console.error('Failed to read existing diary entries before saving:', err);
+      }
     }
 
     const updatedEntries = [newEntry, ...existingEntries];
-    
-    try {
-      localStorage.setItem('streak7_diaryEntries', JSON.stringify(updatedEntries));
-    } catch (e) {
-      console.error('LocalStorage write error:', e);
-    }
+    writeStorage('streak7_diaryEntries', updatedEntries);
 
     if (auth.currentUser) {
       try {
@@ -187,33 +270,32 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
       }
     }
 
-    // Immediately clear text input and display success message banner
     setDiaryInput('');
     setIsEntryAdded(true);
 
-    setTimeout(() => {
+    if (entryToastTimerRef.current) clearTimeout(entryToastTimerRef.current);
+    entryToastTimerRef.current = setTimeout(() => {
       setIsEntryAdded(false);
     }, 3000);
   };
 
-  // Real-Time Stats Calculations
   const currentStreak = useMemo(() => {
     if (habits.length === 0) return 0;
-    const maxStreak = Math.max(...habits.map(h => h.streak || 0));
-    return maxStreak > 0 ? maxStreak : 0;
+    return Math.max(0, ...habits.map((h) => h.streak || 0));
   }, [habits]);
 
-  const bestStreak = useMemo(() => {
-    if (habits.length === 0) return 0;
-    return Math.max(...habits.map(h => h.streak || 0));
-  }, [habits]);
+  const bestStreak = useMemo(
+    () => computeBestStreak(habits, storedBestStreak),
+    [habits, storedBestStreak]
+  );
 
   const activeHabitsCount = useMemo(() => habits.length, [habits]);
 
   const progressPercent = useMemo(() => {
     const totalItems = tasks.length + habits.length;
     if (totalItems === 0) return 0;
-    const completedItems = tasks.filter(t => t.completed).length + habits.filter(h => h.completed).length;
+    const completedItems =
+      tasks.filter((t) => t.completed).length + habits.filter((h) => h.completed).length;
     return Math.round((completedItems / totalItems) * 100);
   }, [tasks, habits]);
 
@@ -235,7 +317,7 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
           >
             <Download size={22} />
           </button>
-          <h2 className="topbar-title">Welcome back, {userName || 'Name'}</h2>
+          <h2 className="topbar-title">Welcome back, {userName || 'Streak Builder'}</h2>
         </GlowCard>
 
         <div className="dashboard-grid">
@@ -278,7 +360,7 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
                   No tasks created for today yet.
                 </p>
               ) : (
-                tasks.map(task => (
+                tasks.map((task) => (
                   <div 
                     key={task.id} 
                     className={`task-item ${task.isRed ? 'task-red-border' : ''} ${task.completed ? 'completed' : ''}`}

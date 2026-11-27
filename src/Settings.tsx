@@ -1,13 +1,13 @@
 import { useState, FC } from 'react';
 import { Menu, Trash2, AlertTriangle, Palette, Download } from 'lucide-react';
-import { signOut, updateProfile, deleteUser } from 'firebase/auth';
-import { doc, deleteDoc } from 'firebase/firestore';
-import { auth, db } from './firebase';
+import { signOut, updateProfile, deleteUser, reauthenticateWithPopup } from 'firebase/auth';
+import { doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
+import { auth, db, googleProvider } from './firebase';
 import Sidebar from './Sidebar';
 import GlowCard from './GlowCard';
 import './Settings.css';
-import { OnNavigateFn } from './types';
-import { updateFavicon } from './themeUtils';
+import { OnNavigateFn, ThemePalette } from './types';
+import { applyTheme, getSavedTheme } from './themeUtils';
 import { usePWAInstall } from './usePWAInstall';
 import { PWAInstallModal } from './PWAInstallModal';
 
@@ -16,37 +16,48 @@ export interface SettingsProps {
   onNavigate: OnNavigateFn;
 }
 
+const getErrorInfo = (err: unknown): { code?: string; message?: string } => {
+  if (typeof err === 'object' && err !== null) {
+    return err as { code?: string; message?: string };
+  }
+  return {};
+};
+
 const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const { isModalOpen, setIsModalOpen, triggerInstall } = usePWAInstall();
   const [isEditing, setIsEditing] = useState<boolean>(false);
-  const [inputValue, setInputValue] = useState<string>(userName || 'Name');
+  const [inputValue, setInputValue] = useState<string>(userName || 'Streak Builder');
   const [showDeleteModal, setShowDeleteModal] = useState<boolean>(false);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string>('');
-  const [activeTheme, setActiveTheme] = useState<'naruto' | 'green'>(() => {
-    return (localStorage.getItem('streak7_theme_palette') as 'naruto' | 'green') || 'naruto';
-  });
+  const [activeTheme, setActiveTheme] = useState<ThemePalette>(getSavedTheme);
 
-  const avatarLetter = (userName || 'Name').charAt(0).toUpperCase();
+  const displayName = userName || 'Streak Builder';
+  const avatarLetter = displayName.charAt(0).toUpperCase();
 
-  const handleThemeChange = (themeKey: 'naruto' | 'green') => {
+  const handleThemeChange = (themeKey: ThemePalette) => {
     setActiveTheme(themeKey);
-    document.documentElement.setAttribute('data-theme', themeKey);
-    localStorage.setItem('streak7_theme_palette', themeKey);
-    updateFavicon(themeKey);
+    applyTheme(themeKey);
   };
 
   const handleSave = async () => {
+    const trimmed = inputValue.trim();
+    if (!trimmed) {
+      setInputValue(displayName);
+      setIsEditing(false);
+      return;
+    }
+
     setIsEditing(false);
     if (auth.currentUser) {
       try {
-        await updateProfile(auth.currentUser, { displayName: inputValue });
+        await updateProfile(auth.currentUser, { displayName: trimmed });
       } catch (err) {
         console.error('Failed to update profile name:', err);
       }
     }
-    onNavigate('settings', { name: inputValue });
+    onNavigate('settings', { name: trimmed });
   };
 
   const handleSignOut = async () => {
@@ -55,7 +66,7 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
     } catch (err) {
       console.error('Sign out error:', err);
     }
-    onNavigate('signin');
+    onNavigate('signin', { name: '' });
   };
 
   const handleDeleteAccount = async () => {
@@ -65,35 +76,56 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
     setIsDeleting(true);
     setDeleteError('');
 
-    try {
-      // 1. Delete user document in Cloud Firestore
-      const userDocRef = doc(db, 'users', user.uid);
-      await deleteDoc(userDocRef);
+    const userDocRef = doc(db, 'users', user.uid);
+    let backupData: Record<string, unknown> | null = null;
 
-      // 2. Delete user account in Firebase Auth
+    try {
+      const snap = await getDoc(userDocRef);
+      if (snap.exists()) {
+        backupData = snap.data();
+      }
+
+      // Delete Firestore data while user is still authenticated, then delete Auth user
+      await deleteDoc(userDocRef);
       await deleteUser(user);
 
-      // 3. Clear local storage cache
       localStorage.clear();
       sessionStorage.clear();
+      onNavigate('signin', { name: '' });
+    } catch (err: unknown) {
+      const { code, message } = getErrorInfo(err);
 
-      // 4. Navigate to signin page
-      onNavigate('signin');
-    } catch (err: any) {
-      console.error('Account deletion error:', err);
-      if (err.code === 'auth/requires-recent-login') {
-        // If security requires recent login, clear Firestore data and sign out
+      if (code === 'auth/requires-recent-login') {
         try {
-          await deleteDoc(doc(db, 'users', user.uid));
+          await reauthenticateWithPopup(user, googleProvider);
+          await deleteDoc(userDocRef);
+          await deleteUser(user);
+
           localStorage.clear();
           sessionStorage.clear();
-          await signOut(auth);
-          onNavigate('signin');
-        } catch (subErr) {
-          setDeleteError('Please sign in again before deleting your account for security reasons.');
+          onNavigate('signin', { name: '' });
+          return;
+        } catch (reauthErr: unknown) {
+          // Restore Firestore backup so the user does not lose data if re-auth was cancelled or failed
+          if (backupData) {
+            await setDoc(userDocRef, backupData).catch((restoreErr) => {
+              console.error('Failed to restore Firestore backup:', restoreErr);
+            });
+          }
+          const reauthInfo = getErrorInfo(reauthErr);
+          if (reauthInfo.code === 'auth/popup-closed-by-user') {
+            setDeleteError('Re-authentication was cancelled. Your account was not deleted.');
+          } else {
+            setDeleteError('Please sign out and sign in again before deleting your account for security reasons.');
+          }
         }
       } else {
-        setDeleteError(err.message || 'Failed to delete account. Please try again.');
+        if (backupData) {
+          await setDoc(userDocRef, backupData).catch((restoreErr) => {
+            console.error('Failed to restore Firestore backup:', restoreErr);
+          });
+        }
+        setDeleteError(message || 'Failed to delete account. Please try again.');
       }
     } finally {
       setIsDeleting(false);
@@ -137,6 +169,7 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
                   className="display-name-input" 
                   value={inputValue}
                   onChange={(e) => setInputValue(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleSave()}
                   autoFocus
                 />
                 <button className="settings-btn-primary full-width" onClick={handleSave}>
@@ -147,9 +180,9 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
               <div className="display-name-read-mode">
                 <div className="display-name-info">
                   <span className="settings-label">Display Name</span>
-                  <span className="settings-value">{userName || 'Name'}</span>
+                  <span className="settings-value">{displayName}</span>
                 </div>
-                <button className="settings-btn-primary" onClick={() => setIsEditing(true)}>
+                <button className="settings-btn-primary" onClick={() => { setInputValue(displayName); setIsEditing(true); }}>
                   Edit
                 </button>
               </div>

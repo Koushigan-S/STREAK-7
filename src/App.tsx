@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './firebase';
 import IntroAnimation from './IntroAnimation';
@@ -11,47 +11,48 @@ import Stats from './Stats';
 import Settings from './Settings';
 import './App.css';
 import { ViewType, NavigateData } from './types';
-import { updateFavicon } from './themeUtils';
+import { applyTheme, getSavedTheme } from './themeUtils';
 
 function App() {
   const [currentView, setCurrentView] = useState<ViewType>('intro');
   const [userName, setUserName] = useState<string>('');
-  const [authResolved, setAuthResolved] = useState<boolean>(false);
+  const authResolvedRef = useRef<boolean>(false);
+  const introDoneRef = useRef<boolean>(false);
 
   useEffect(() => {
-    const savedPalette = localStorage.getItem('streak7_theme_palette') || 'naruto';
-    document.documentElement.setAttribute('data-theme', savedPalette);
-    updateFavicon(savedPalette);
+    applyTheme(getSavedTheme());
 
-    // Single application-level Auth listener
+    const maybeFinishIntro = () => {
+      if (authResolvedRef.current && introDoneRef.current) {
+        setCurrentView((prev) =>
+          prev === 'intro' ? (auth.currentUser ? 'dashboard' : 'signin') : prev
+        );
+      }
+    };
+
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
-        setUserName(user.displayName || user.email?.split('@')[0] || 'User');
+        setUserName(user.displayName || user.email?.split('@')[0] || 'Streak Builder');
       } else {
         setUserName('');
       }
-      setAuthResolved(true);
+      authResolvedRef.current = true;
+      maybeFinishIntro();
     });
 
-    return () => unsubscribe();
+    const timer = setTimeout(() => {
+      introDoneRef.current = true;
+      maybeFinishIntro();
+    }, 3500);
+
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
   }, []);
 
-  useEffect(() => {
-    // Transition from intro screen after animation completes and auth state resolves
-    if (currentView === 'intro') {
-      const timer = setTimeout(() => {
-        if (auth.currentUser) {
-          setCurrentView('dashboard');
-        } else {
-          setCurrentView('signin');
-        }
-      }, 3500);
-      return () => clearTimeout(timer);
-    }
-  }, [currentView, authResolved]);
-
   const handleNavigate = (view: ViewType, data: NavigateData = {}) => {
-    if (data.name) {
+    if (data.name !== undefined) {
       setUserName(data.name);
     }
     setCurrentView(view);
