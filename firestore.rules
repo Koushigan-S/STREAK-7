@@ -1,0 +1,250 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: users
+// Document ID: {userId} (must match Firebase Auth UID: request.auth.uid)
+// Operations: single-document get/onSnapshot, merge setDoc (create/update), deleteDoc
+// Fields (all optional at document level to support setDoc(..., { merge: true })):
+//   - tasks: list<Task> (optional, max 500 items)
+//       Task map: { id: number, title: string (1..500), completed: bool, isRed?: bool }
+//   - habits: list<Habit> (optional, max 500 items)
+//       Habit map: {
+//         id: number,
+//         title: string (1..500),
+//         streak: number (0..100000),
+//         bestStreak?: number (0..100000),
+//         category: string (1..50),
+//         completed: bool,
+//         isActive?: bool,
+//         lastCompletedDate?: string (0..32),
+//         prevLastCompletedDate?: string (0..32)
+//       }
+//   - diaryEntries: list<DiaryEntry> (optional, max 2000 items)
+//       DiaryEntry map: {
+//         id: number,
+//         date: string (1..64),
+//         title: string (1..200),
+//         snippet: string (1..20000)
+//       }
+//   - activityLog: map<string, number> (optional, max 3660 date entries)
+//   - bestStreak: number (optional, 0..100000)
+//   - streakFreezes: number (optional, 0..10)
+//   - favoriteQuotes: list<Quote> (optional, max 500 items)
+//       Quote map: { quote: string (1..1000), author: string (1..200) }
+//   - lastTaskResetDate: string (optional, 1..32)
+//   - lastHabitResetDate: string (optional, 1..32)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the document by UID path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify UID field (if ever included) matches authenticated user on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    // Verify UID field (if present) is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+             !('uid' in resource.data) ||
+             request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate that a map contains only allowed keys
+    function hasOnlyAllowedFields(data, fields) {
+      return data is map && data.keys().hasOnly(fields);
+    }
+
+    // Validate that a list is a list within maxSize
+    function isValidList(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    // Validate that a map is a map within maxSize
+    function isValidMap(val, maxSize) {
+      return val is map && val.size() <= maxSize;
+    }
+
+    // Validate optional string field (if present, must be string within [minLen, maxLen])
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
+    }
+
+    // Validate optional boolean field
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    // Validate optional bounded number field
+    function isValidOptionalBoundedNumber(data, field, minVal, maxVal) {
+      return !(field in data) ||
+             (data[field] is number &&
+              data[field] >= minVal &&
+              data[field] <= maxVal);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidTask(task) {
+      return task is map &&
+             task.keys().hasOnly(['id', 'title', 'completed', 'isRed']) &&
+             task.keys().hasAll(['id', 'title', 'completed']) &&
+             task.id is number &&
+             task.title is string &&
+             task.title.size() > 0 &&
+             task.title.size() <= 500 &&
+             task.completed is bool &&
+             isValidOptionalBool(task, 'isRed');
+    }
+
+    function isValidHabit(habit) {
+      return habit is map &&
+             habit.keys().hasOnly([
+               'id',
+               'title',
+               'streak',
+               'bestStreak',
+               'category',
+               'completed',
+               'isActive',
+               'lastCompletedDate',
+               'prevLastCompletedDate'
+             ]) &&
+             habit.keys().hasAll(['id', 'title', 'streak', 'category', 'completed']) &&
+             habit.id is number &&
+             habit.title is string &&
+             habit.title.size() > 0 &&
+             habit.title.size() <= 500 &&
+             habit.streak is number &&
+             habit.streak >= 0 &&
+             habit.streak <= 100000 &&
+             isValidOptionalBoundedNumber(habit, 'bestStreak', 0, 100000) &&
+             habit.category is string &&
+             habit.category.size() > 0 &&
+             habit.category.size() <= 50 &&
+             habit.completed is bool &&
+             isValidOptionalBool(habit, 'isActive') &&
+             isValidOptionalString(habit, 'lastCompletedDate', 0, 32) &&
+             isValidOptionalString(habit, 'prevLastCompletedDate', 0, 32);
+    }
+
+    function isValidDiaryEntry(entry) {
+      return entry is map &&
+             entry.keys().hasOnly(['id', 'date', 'title', 'snippet']) &&
+             entry.keys().hasAll(['id', 'date', 'title', 'snippet']) &&
+             entry.id is number &&
+             entry.date is string &&
+             entry.date.size() > 0 &&
+             entry.date.size() <= 64 &&
+             entry.title is string &&
+             entry.title.size() > 0 &&
+             entry.title.size() <= 200 &&
+             entry.snippet is string &&
+             entry.snippet.size() > 0 &&
+             entry.snippet.size() <= 20000;
+    }
+
+    function isValidQuote(q) {
+      return q is map &&
+             q.keys().hasOnly(['quote', 'author']) &&
+             q.keys().hasAll(['quote', 'author']) &&
+             q.quote is string &&
+             q.quote.size() > 0 &&
+             q.quote.size() <= 1000 &&
+             q.author is string &&
+             q.author.size() > 0 &&
+             q.author.size() <= 200;
+    }
+
+    // Validate the user document (used on BOTH create and update)
+    function isValidUserDocument(data) {
+      return hasOnlyAllowedFields(data, [
+               'tasks',
+               'habits',
+               'diaryEntries',
+               'activityLog',
+               'bestStreak',
+               'streakFreezes',
+               'favoriteQuotes',
+               'lastTaskResetDate',
+               'lastHabitResetDate'
+             ]) &&
+             data.keys().size() > 0 &&
+             (!('tasks' in data) || (
+               isValidList(data.tasks, 500) &&
+               (data.tasks.size() == 0 ||
+                (isValidTask(data.tasks[0]) && isValidTask(data.tasks[data.tasks.size() - 1])))
+             )) &&
+             (!('habits' in data) || (
+               isValidList(data.habits, 500) &&
+               (data.habits.size() == 0 ||
+                (isValidHabit(data.habits[0]) && isValidHabit(data.habits[data.habits.size() - 1])))
+             )) &&
+             (!('diaryEntries' in data) || (
+               isValidList(data.diaryEntries, 2000) &&
+               (data.diaryEntries.size() == 0 ||
+                (isValidDiaryEntry(data.diaryEntries[0]) && isValidDiaryEntry(data.diaryEntries[data.diaryEntries.size() - 1])))
+             )) &&
+             (!('activityLog' in data) || isValidMap(data.activityLog, 3660)) &&
+             isValidOptionalBoundedNumber(data, 'bestStreak', 0, 100000) &&
+             isValidOptionalBoundedNumber(data, 'streakFreezes', 0, 10) &&
+             (!('favoriteQuotes' in data) || (
+               isValidList(data.favoriteQuotes, 500) &&
+               (data.favoriteQuotes.size() == 0 ||
+                (isValidQuote(data.favoriteQuotes[0]) && isValidQuote(data.favoriteQuotes[data.favoriteQuotes.size() - 1])))
+             )) &&
+             isValidOptionalString(data, 'lastTaskResetDate', 1, 32) &&
+             isValidOptionalString(data, 'lastHabitResetDate', 1, 32);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      // Users can only read or delete their own document
+      allow read: if isOwner(userId);
+      allow delete: if isOwner(userId);
+
+      // Users can only create or update their own document when schema/bounds are valid
+      allow create: if isOwner(userId) &&
+                       uidUnchanged() &&
+                       isValidUserDocument(request.resource.data);
+
+      allow update: if isOwner(userId) &&
+                       uidNotModified() &&
+                       isValidUserDocument(request.resource.data);
+    }
+
+    // Default deny all other collections and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

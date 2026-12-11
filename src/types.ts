@@ -8,7 +8,7 @@ export type ViewType =
   | 'stats'
   | 'settings';
 
-export type ThemePalette = 'naruto' | 'green';
+export type ThemePalette = 'naruto' | 'green' | 'burgundy' | 'cyan';
 
 export interface NavigateData {
   name?: string;

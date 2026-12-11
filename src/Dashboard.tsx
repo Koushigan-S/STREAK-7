@@ -1,7 +1,13 @@
-import { useState, useEffect, useMemo, useRef, FC } from 'react';
-import { Menu, CheckSquare, Square, Trash2, Download, RefreshCw, Heart, Shield, X, Sparkles } from 'lucide-react';
+import { useState, useEffect, useMemo, useRef, useCallback, FC } from 'react';
+import { Menu, CheckSquare, Square, Trash2, Download, RefreshCw, Heart, Shield, X, Sparkles, Flame, Zap, Target, CheckCircle2 } from 'lucide-react';
 import Sidebar from './Sidebar';
 import GlowCard from './GlowCard';
+import MascotBuddy from './MascotBuddy';
+import AnimatedNumber from './AnimatedNumber';
+import { XpBurstLayer, XpBurst, DayCompleteModal } from './CelebrationEffects';
+import { playCheckSound, playCelebrationSound } from './soundEffects';
+import { calculateDailyXp, getDailyXpGoal, getCurrentWeekStrip } from './gamificationUtils';
+import { formatLongDate } from './appUtils';
 import './Dashboard.css';
 import { OnNavigateFn } from './types';
 import { curatedQuotes, getDailyQuoteIndex, Quote } from './quotes';
@@ -21,6 +27,8 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
   const {
     tasks,
     habits,
+    diaryEntries,
+    activityLog,
     bestStreak,
     streakFreezes,
     favoriteQuotes,
@@ -40,12 +48,24 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
   const [quoteIndex, setQuoteIndex] = useState<number>(getDailyQuoteIndex);
   const [showSavedQuotes, setShowSavedQuotes] = useState<boolean>(false);
   const [savedQuoteIdx, setSavedQuoteIdx] = useState<number>(0);
+  const [xpBursts, setXpBursts] = useState<XpBurst[]>([]);
+  const [showDayComplete, setShowDayComplete] = useState<boolean>(false);
   const entryToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const burstIdRef = useRef<number>(1);
+  const prevProgressRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (entryToastTimerRef.current) clearTimeout(entryToastTimerRef.current);
     };
+  }, []);
+
+  const spawnXpBurst = useCallback((x: number, y: number, amount: number) => {
+    const id = burstIdRef.current++;
+    setXpBursts((prev) => [...prev, { id, x, y, amount }]);
+    setTimeout(() => {
+      setXpBursts((prev) => prev.filter((b) => b.id !== id));
+    }, 950);
   }, []);
 
   const displayedQuote: Quote = useMemo(() => {
@@ -99,13 +119,96 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
     return Math.max(0, ...habits.map((h) => h.streak || 0));
   }, [habits]);
 
-  const progressPercent = useMemo(() => {
-    const totalItems = tasks.length + habits.length;
-    if (totalItems === 0) return 0;
-    const completedItems =
+  const { totalItems, completedItems, progressPercent } = useMemo(() => {
+    const total = tasks.length + habits.length;
+    if (total === 0) return { totalItems: 0, completedItems: 0, progressPercent: 0 };
+    const completed =
       tasks.filter((t) => t.completed).length + habits.filter((h) => h.completed).length;
-    return Math.round((completedItems / totalItems) * 100);
+    return {
+      totalItems: total,
+      completedItems: completed,
+      progressPercent: Math.round((completed / total) * 100),
+    };
   }, [tasks, habits]);
+
+  const dailyXp = useMemo(
+    () => calculateDailyXp(habits, tasks, diaryEntries),
+    [habits, tasks, diaryEntries]
+  );
+  const dailyXpGoal = useMemo(() => getDailyXpGoal(), []);
+  const weekStrip = useMemo(
+    () => getCurrentWeekStrip(activityLog, completedItems),
+    [activityLog, completedItems]
+  );
+
+  const dailyQuests = useMemo(() => {
+    const completedHabitsCount = habits.filter((h) => h.completed).length;
+    const completedTasksCount = tasks.filter((t) => t.completed).length;
+    const todayLong = formatLongDate(new Date());
+    const todayDiaryCount = diaryEntries.filter((e) => e.date === todayLong).length;
+
+    const habitTarget = Math.min(2, Math.max(1, habits.length));
+    const taskTarget = Math.max(1, tasks.length);
+
+    return [
+      {
+        id: 'quest-habits',
+        title: `Complete ${habitTarget} ${habitTarget === 1 ? 'Habit' : 'Habits'}`,
+        progress: Math.min(completedHabitsCount, habitTarget),
+        target: habitTarget,
+        reward: '+25 XP',
+        done: habits.length > 0 && completedHabitsCount >= habitTarget,
+      },
+      {
+        id: 'quest-diary',
+        title: 'Write 1 Diary Reflection',
+        progress: Math.min(todayDiaryCount, 1),
+        target: 1,
+        reward: '+20 XP',
+        done: todayDiaryCount >= 1,
+      },
+      {
+        id: 'quest-tasks',
+        title: tasks.length > 0 ? "Clear All Today's Tasks" : 'Add & Complete 1 Task',
+        progress: Math.min(completedTasksCount, taskTarget),
+        target: taskTarget,
+        reward: '+15 XP',
+        done: tasks.length > 0 && completedTasksCount >= taskTarget,
+      },
+    ];
+  }, [habits, tasks, diaryEntries]);
+
+  useEffect(() => {
+    if (prevProgressRef.current !== null && prevProgressRef.current < 100 && progressPercent === 100 && totalItems > 0) {
+      playCelebrationSound();
+      setShowDayComplete(true);
+    }
+    prevProgressRef.current = progressPercent;
+  }, [progressPercent, totalItems]);
+
+  const handleToggleTask = (taskId: number, isCurrentlyCompleted: boolean, e?: React.MouseEvent | React.KeyboardEvent) => {
+    if (!isCurrentlyCompleted) {
+      playCheckSound();
+      if (e && 'clientX' in e && e.clientX > 0) {
+        spawnXpBurst(e.clientX, e.clientY, 10);
+      } else {
+        spawnXpBurst(window.innerWidth / 2, window.innerHeight / 2, 10);
+      }
+    }
+    void toggleTask(taskId);
+  };
+
+  const handleToggleHabit = (habitId: number, isCurrentlyCompleted: boolean, e?: React.MouseEvent | React.KeyboardEvent) => {
+    if (!isCurrentlyCompleted) {
+      playCheckSound();
+      if (e && 'clientX' in e && e.clientX > 0) {
+        spawnXpBurst(e.clientX, e.clientY, 15);
+      } else {
+        spawnXpBurst(window.innerWidth / 2, window.innerHeight / 2, 15);
+      }
+    }
+    void toggleHabit(habitId);
+  };
 
   return (
     <div className="dashboard-layout">
@@ -153,24 +256,66 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
           </GlowCard>
         )}
 
+        <MascotBuddy
+          userName={userName}
+          progressPercent={progressPercent}
+          currentStreak={currentStreak}
+          streakFreezes={streakFreezes}
+          totalItems={totalItems}
+          completedItems={completedItems}
+        />
+
+        {/* Weekly 7-Day Streak Strip */}
+        <GlowCard className="week-strip-card">
+          <div className="week-strip-inner">
+            <div className="week-strip-label">
+              <Flame size={16} color="var(--color-primary)" />
+              <span>This Week</span>
+            </div>
+            <div className="week-strip-days">
+              {weekStrip.map((day) => (
+                <div
+                  key={day.isoDate}
+                  className={`week-day-pill ${day.isCompleted ? 'completed' : ''} ${day.isToday ? 'today' : ''} ${day.isFuture ? 'future' : ''}`}
+                  title={`${day.isoDate}: ${day.count} ${day.count === 1 ? 'activity' : 'activities'}`}
+                >
+                  <span className="week-day-letter">{day.label}</span>
+                  <div className="week-day-circle">
+                    {day.isCompleted ? <Flame size={14} /> : <span className="week-day-dot" />}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="week-strip-xp-pill" title="Daily XP earned from habits (+15), tasks (+10), and diary (+20)">
+              <Zap size={14} />
+              <span>{dailyXp} / {dailyXpGoal} XP</span>
+            </div>
+          </div>
+        </GlowCard>
+
         <div className="dashboard-grid">
           {/* Stats Row */}
           <GlowCard className="stat-card">
             <h3 className="stat-title">Current Streak</h3>
-            <p className="stat-value">{currentStreak}</p>
+            <p className="stat-value"><AnimatedNumber value={currentStreak} /></p>
           </GlowCard>
           <GlowCard className="stat-card">
             <h3 className="stat-title">Best Streak</h3>
-            <p className="stat-value">{bestStreak}</p>
+            <p className="stat-value"><AnimatedNumber value={bestStreak} /></p>
           </GlowCard>
           <GlowCard className="stat-card">
             <h3 className="stat-title">Active Habits</h3>
-            <p className="stat-value">{habits.length}</p>
+            <p className="stat-value"><AnimatedNumber value={habits.length} /></p>
           </GlowCard>
 
           {/* Middle Row */}
           <GlowCard className="widget-card progress-widget">
-            <h3 className="widget-title">Daily Level Progress</h3>
+            <div className="widget-header-row">
+              <h3 className="widget-title" style={{ marginBottom: 0 }}>Daily Level Progress</h3>
+              <span className="xp-goal-badge">
+                <Zap size={13} /> {dailyXp >= dailyXpGoal ? 'XP Goal Met!' : `${dailyXp}/${dailyXpGoal} XP`}
+              </span>
+            </div>
             <div className="progress-bar-container">
               <div className="progress-bar-fill" style={{ width: `${progressPercent}%` }}></div>
               <span className="progress-text">{progressPercent} %</span>
@@ -214,6 +359,42 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
             <p className="quote-author">— {displayedQuote.author}</p>
           </GlowCard>
 
+          {/* Daily Quests Row */}
+          <GlowCard className="widget-card daily-quests-widget">
+            <div className="widget-header-row">
+              <h3 className="widget-title" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Target size={18} color="var(--color-primary)" /> Daily Quests
+              </h3>
+              <span className="quests-summary-pill">
+                {dailyQuests.filter((q) => q.done).length} / {dailyQuests.length} Done
+              </span>
+            </div>
+            <div className="daily-quests-grid">
+              {dailyQuests.map((quest) => {
+                const pct = Math.min(100, Math.round((quest.progress / quest.target) * 100));
+                return (
+                  <div key={quest.id} className={`daily-quest-item ${quest.done ? 'done' : ''}`}>
+                    <div className="daily-quest-top">
+                      <span className="daily-quest-title">
+                        {quest.done && <CheckCircle2 size={15} color="var(--color-primary)" />}
+                        {quest.title}
+                      </span>
+                      <span className="daily-quest-reward">{quest.reward}</span>
+                    </div>
+                    <div className="daily-quest-bar-row">
+                      <div className="daily-quest-bar-track">
+                        <div className="daily-quest-bar-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                      <span className="daily-quest-count">
+                        {quest.progress}/{quest.target}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </GlowCard>
+
           {/* Bottom Row */}
           <GlowCard className="widget-card tasks-widget glow-panel">
             <h3 className="widget-title">Today's Task</h3>
@@ -229,11 +410,11 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
                     role="button"
                     tabIndex={0}
                     className={`task-item ${task.isRed ? 'task-red-border' : ''} ${task.completed ? 'completed' : ''}`}
-                    onClick={() => toggleTask(task.id)}
+                    onClick={(e) => handleToggleTask(task.id, task.completed, e)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        toggleTask(task.id);
+                        handleToggleTask(task.id, task.completed, e);
                       }
                     }}
                   >
@@ -309,11 +490,11 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
                       role="button"
                       tabIndex={0}
                       className={`task-item ${habit.completed ? 'completed' : ''}`}
-                      onClick={() => toggleHabit(habit.id)}
+                      onClick={(e) => handleToggleHabit(habit.id, habit.completed, e)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          toggleHabit(habit.id);
+                          handleToggleHabit(habit.id, habit.completed, e);
                         }
                       }}
                     >
@@ -354,6 +535,12 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
           </GlowCard>
         </div>
       </div>
+      <XpBurstLayer bursts={xpBursts} />
+      <DayCompleteModal
+        isOpen={showDayComplete}
+        currentStreak={currentStreak}
+        onClose={() => setShowDayComplete(false)}
+      />
       <PWAInstallModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
     </div>
   );

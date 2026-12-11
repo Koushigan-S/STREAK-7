@@ -1,5 +1,5 @@
 import { useState, useEffect, FC } from 'react';
-import { Menu, Trash2, AlertTriangle, Palette, Download } from 'lucide-react';
+import { Menu, Trash2, AlertTriangle, Palette, Download, Volume2, VolumeX, Zap } from 'lucide-react';
 import { signOut, updateProfile, deleteUser, reauthenticateWithPopup } from 'firebase/auth';
 import { doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
 import { auth, db, googleProvider } from './firebase';
@@ -8,6 +8,8 @@ import GlowCard from './GlowCard';
 import './Settings.css';
 import { OnNavigateFn, ThemePalette } from './types';
 import { applyTheme, getSavedTheme } from './themeUtils';
+import { isSoundEnabled, setSoundEnabled, playCheckSound, playTapSound } from './soundEffects';
+import { DailyXpGoal, getDailyXpGoal, setDailyXpGoal } from './gamificationUtils';
 import { usePWAInstall } from './usePWAInstall';
 import { PWAInstallModal } from './PWAInstallModal';
 
@@ -32,6 +34,21 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string>('');
   const [activeTheme, setActiveTheme] = useState<ThemePalette>(getSavedTheme);
+  const [soundOn, setSoundOn] = useState<boolean>(isSoundEnabled);
+  const [xpGoal, setXpGoal] = useState<DailyXpGoal>(getDailyXpGoal);
+
+  const handleXpGoalChange = (goal: DailyXpGoal) => {
+    setXpGoal(goal);
+    setDailyXpGoal(goal);
+    playTapSound();
+  };
+
+  const handleToggleSound = () => {
+    const next = !soundOn;
+    setSoundOn(next);
+    setSoundEnabled(next);
+    if (next) playCheckSound();
+  };
 
   useEffect(() => {
     if (!showDeleteModal || isDeleting) return;
@@ -234,7 +251,84 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
                     <span className="theme-option-desc">Classic Feather Green & Dark Charcoal</span>
                   </div>
                 </div>
+
+                <div
+                  className={`theme-option-card ${activeTheme === 'burgundy' ? 'active' : ''}`}
+                  onClick={() => handleThemeChange('burgundy')}
+                >
+                  <div className="theme-preview-swatch burgundy-swatch">
+                    <div className="swatch-color burgundy"></div>
+                    <div className="swatch-color wine-surface"></div>
+                  </div>
+                  <div className="theme-option-info">
+                    <span className="theme-option-name">Royal Burgundy</span>
+                    <span className="theme-option-desc">Deep Wine & Velvet Charcoal contrast</span>
+                  </div>
+                </div>
+
+                <div
+                  className={`theme-option-card ${activeTheme === 'cyan' ? 'active' : ''}`}
+                  onClick={() => handleThemeChange('cyan')}
+                >
+                  <div className="theme-preview-swatch cyan-swatch">
+                    <div className="swatch-color cyan"></div>
+                    <div className="swatch-color abyss-surface"></div>
+                  </div>
+                  <div className="theme-option-info">
+                    <span className="theme-option-name">Frost Cyan</span>
+                    <span className="theme-option-desc">Arcane Blue with Abyssal Navy contrast</span>
+                  </div>
+                </div>
               </div>
+            </div>
+          </GlowCard>
+
+          {/* Daily XP Goal Card */}
+          <GlowCard className="settings-display-name-card">
+            <div className="theme-selection-area">
+              <div className="theme-header-row">
+                <Zap size={20} className="theme-icon" />
+                <span className="settings-label theme-label">Daily XP Goal</span>
+              </div>
+              <div className="xp-goal-options-row">
+                {([
+                  { goal: 30 as DailyXpGoal, label: 'Casual', sub: '30 XP / day' },
+                  { goal: 50 as DailyXpGoal, label: 'Regular', sub: '50 XP / day' },
+                  { goal: 100 as DailyXpGoal, label: 'Intense', sub: '100 XP / day' },
+                ]).map((opt) => (
+                  <button
+                    key={opt.goal}
+                    type="button"
+                    className={`xp-goal-option-btn ${xpGoal === opt.goal ? 'active' : ''}`}
+                    onClick={() => handleXpGoalChange(opt.goal)}
+                  >
+                    <span className="xp-goal-option-name">{opt.label}</span>
+                    <span className="xp-goal-option-sub">{opt.sub}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </GlowCard>
+
+          {/* Sound Effects Toggle Card */}
+          <GlowCard className="settings-display-name-card">
+            <div className="display-name-read-mode">
+              <div className="display-name-info">
+                <span className="settings-label" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  {soundOn ? <Volume2 size={18} /> : <VolumeX size={18} />} Sound Effects
+                </span>
+                <span className="theme-option-desc">
+                  {soundOn ? 'Play crisp chimes on check-offs and milestones' : 'Sound effects muted'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className={`settings-btn-primary ${soundOn ? '' : 'sound-muted-btn'}`}
+                onClick={handleToggleSound}
+                aria-pressed={soundOn}
+              >
+                {soundOn ? 'On' : 'Off'}
+              </button>
             </div>
           </GlowCard>
 

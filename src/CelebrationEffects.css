@@ -1,0 +1,202 @@
+.xp-burst-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2200;
+  overflow: hidden;
+}
+
+.xp-burst-item {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.xp-float-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: var(--color-primary);
+  color: #ffffff;
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 0.85rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  box-shadow: 0 4px 14px var(--glow-color-2);
+  animation: xpFloatUp 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.xp-spark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  animation: sparkFly 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.xp-spark:nth-child(2) { --tx: -34px; --ty: -26px; background: #FF9600; }
+.xp-spark:nth-child(3) { --tx: 36px; --ty: -24px; background: #58CC02; }
+.xp-spark:nth-child(4) { --tx: -28px; --ty: 24px; background: #38BDF8; }
+.xp-spark:nth-child(5) { --tx: 30px; --ty: 26px; background: #FACC15; }
+.xp-spark:nth-child(6) { --tx: 0px; --ty: -42px; background: var(--color-primary-hover); }
+
+@keyframes xpFloatUp {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.75);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-8px) scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-48px) scale(0.95);
+  }
+}
+
+@keyframes sparkFly {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--tx, 24px)), calc(-50% + var(--ty, -24px))) scale(0.2);
+  }
+}
+
+/* Day Complete Celebration Modal */
+.day-complete-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 12, 16, 0.78);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2300;
+  padding: 1.5rem;
+  animation: fadeInOverlay 0.25s ease;
+}
+
+.day-complete-modal {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  background: var(--color-surface);
+  border: 2px solid var(--color-primary);
+  border-radius: 24px;
+  padding: 2.25rem 1.75rem 1.75rem;
+  text-align: center;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65), 0 0 40px var(--glow-color-1);
+  animation: popInModal 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  overflow: hidden;
+}
+
+.day-complete-mascot {
+  width: 104px;
+  height: 104px;
+  object-fit: contain;
+  margin: 0 auto 1rem;
+  display: block;
+  filter: drop-shadow(0 0 14px var(--glow-color-2));
+  animation: mascotCelebrate 1.5s ease-in-out infinite;
+}
+
+.day-complete-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary);
+  border-radius: 999px;
+  padding: 0.3rem 0.9rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 0.85rem;
+}
+
+.day-complete-title {
+  margin: 0 0 0.5rem;
+  font-family: var(--font-heading);
+  font-size: 1.75rem;
+  font-weight: 800;
+  color: var(--color-heading);
+}
+
+.day-complete-subtitle {
+  margin: 0 0 1.5rem;
+  color: var(--color-text-muted);
+  font-size: 0.96rem;
+  line-height: 1.5;
+}
+
+.day-complete-streak-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  padding: 0.9rem 1.1rem;
+  margin-bottom: 1.5rem;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  color: var(--color-heading);
+}
+
+.day-complete-streak-num {
+  font-size: 1.5rem;
+  color: var(--color-primary);
+}
+
+.day-complete-continue-btn {
+  width: 100%;
+  padding: 0.95rem 1.5rem;
+  border-radius: 14px;
+  border: none;
+  border-bottom: 4px solid var(--color-primary-dark);
+  background: var(--color-primary);
+  color: #ffffff;
+  font-family: var(--font-heading);
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform 0.1s ease, background 0.2s ease, border-bottom-width 0.1s ease;
+}
+
+.day-complete-continue-btn:hover {
+  background: var(--color-primary-hover);
+}
+
+.day-complete-continue-btn:active {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+@keyframes fadeInOverlay {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes popInModal {
+  from {
+    opacity: 0;
+    transform: scale(0.86) translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}

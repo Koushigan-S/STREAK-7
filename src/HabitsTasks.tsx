@@ -1,7 +1,9 @@
-import { useState, useMemo, useEffect, FC } from 'react';
-import { Menu, CheckSquare, Square, X, Trash2, Download, Edit3, Shield } from 'lucide-react';
+import { useState, useMemo, useEffect, useRef, useCallback, FC } from 'react';
+import { Menu, CheckSquare, Square, X, Trash2, Download, Edit3, Shield, List, Route, Check } from 'lucide-react';
 import Sidebar from './Sidebar';
 import GlowCard from './GlowCard';
+import { XpBurstLayer, XpBurst } from './CelebrationEffects';
+import { playCheckSound, playTapSound } from './soundEffects';
 import './HabitsTasks.css';
 import { OnNavigateFn, Habit } from './types';
 import { usePWAInstall } from './usePWAInstall';
@@ -12,6 +14,7 @@ import {
   MAX_STREAK_FREEZES,
   getIsoDateStr,
   formatShortDate,
+  formatLongDate,
   getDaysInYear,
   getStreakMilestoneLabel,
 } from './appUtils';
@@ -70,6 +73,7 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
   const {
     habits,
     tasks,
+    diaryEntries,
     activityLog,
     streakFreezes,
     addHabit,
@@ -86,9 +90,43 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
   const [editHabitCategory, setEditHabitCategory] = useState<string>('Health');
 
   const [activeFilter, setActiveFilter] = useState<string>('All');
+  const [viewMode, setViewMode] = useState<'list' | 'path'>('list');
+  const [xpBursts, setXpBursts] = useState<XpBurst[]>([]);
+  const burstIdRef = useRef<number>(1);
+  const touchStartXRef = useRef<number | null>(null);
   const currentYear = new Date().getFullYear();
+
+  const spawnXpBurst = useCallback((x: number, y: number, amount: number) => {
+    const id = burstIdRef.current++;
+    setXpBursts((prev) => [...prev, { id, x, y, amount }]);
+    setTimeout(() => {
+      setXpBursts((prev) => prev.filter((b) => b.id !== id));
+    }, 950);
+  }, []);
+
+  const handleToggleHabitWithFeedback = (
+    habit: Habit,
+    e?: React.MouseEvent | React.KeyboardEvent | React.TouchEvent
+  ) => {
+    if (!habit.completed) {
+      playCheckSound();
+      if (e && 'clientX' in e && e.clientX > 0) {
+        spawnXpBurst(e.clientX, e.clientY, 15);
+      } else {
+        spawnXpBurst(window.innerWidth / 2, window.innerHeight / 2, 15);
+      }
+    }
+    void toggleHabit(habit.id);
+  };
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [hoveredDay, setHoveredDay] = useState<GitHubHeatmapDay | null>(null);
+  const [selectedDay, setSelectedDay] = useState<GitHubHeatmapDay | null>(null);
+
+  const selectedDayDiaryEntries = useMemo(() => {
+    if (!selectedDay) return [];
+    const targetLong = formatLongDate(selectedDay.date);
+    return diaryEntries.filter((entry) => entry.date === targetLong);
+  }, [selectedDay, diaryEntries]);
 
   const filters = ['All', ...HABIT_CATEGORIES];
   const years = useMemo(() => [currentYear, currentYear - 1, currentYear - 2], [currentYear]);
@@ -213,12 +251,62 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
 
           <div className="habits-split-view">
             <div className="habits-list-col">
-              <h3 className="habits-col-title">My Habits ({filteredHabits.length})</h3>
+              <div className="habits-col-header-row">
+                <h3 className="habits-col-title">My Habits ({filteredHabits.length})</h3>
+                <div className="habits-view-toggle" role="group" aria-label="Habit view mode">
+                  <button
+                    type="button"
+                    className={`view-toggle-btn ${viewMode === 'list' ? 'active' : ''}`}
+                    onClick={() => { playTapSound(); setViewMode('list'); }}
+                  >
+                    <List size={14} /> List
+                  </button>
+                  <button
+                    type="button"
+                    className={`view-toggle-btn ${viewMode === 'path' ? 'active' : ''}`}
+                    onClick={() => { playTapSound(); setViewMode('path'); }}
+                  >
+                    <Route size={14} /> Path
+                  </button>
+                </div>
+              </div>
               <div className="habits-scroll-area">
                 {filteredHabits.length === 0 ? (
                   <p style={{ color: 'var(--color-text-muted)', fontSize: '0.95rem', padding: '1rem 0', margin: 0 }}>
                     No habits created yet. Click 'Add Habit' above to get started!
                   </p>
+                ) : viewMode === 'path' ? (
+                  <div className="habit-path-container">
+                    {(() => {
+                      const firstIncompleteIdx = filteredHabits.findIndex((h) => !h.completed);
+                      const offsets = [0, 36, 0, -36];
+                      return filteredHabits.map((habit, idx) => {
+                        const offsetX = offsets[idx % offsets.length];
+                        const isNextUp = idx === firstIncompleteIdx;
+                        return (
+                          <div
+                            key={habit.id}
+                            className="habit-path-step"
+                            style={{ transform: `translateX(${offsetX}px)` }}
+                          >
+                            {isNextUp && <span className="habit-path-start-tag">START</span>}
+                            <button
+                              type="button"
+                              className={`habit-path-node ${habit.completed ? 'completed' : ''} ${isNextUp ? 'next-up' : ''}`}
+                              onClick={(e) => handleToggleHabitWithFeedback(habit, e)}
+                              aria-label={`Toggle ${habit.title}`}
+                            >
+                              {habit.completed ? <Check size={24} strokeWidth={3} /> : <span>{idx + 1}</span>}
+                            </button>
+                            <span className="habit-path-label">{habit.title}</span>
+                            <span className="habit-path-meta">
+                              {habit.category} • {habit.streak}d streak
+                            </span>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
                 ) : (
                   filteredHabits.map((habit) => {
                     const milestone = getStreakMilestoneLabel(habit.streak || 0);
@@ -228,11 +316,22 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
                         role="button"
                         tabIndex={0}
                         className={`habit-list-item ${habit.isActive ? 'active-border' : ''}`}
-                        onClick={() => toggleHabit(habit.id)}
+                        onClick={(e) => handleToggleHabitWithFeedback(habit, e)}
+                        onTouchStart={(e) => {
+                          touchStartXRef.current = e.touches[0]?.clientX ?? null;
+                        }}
+                        onTouchEnd={(e) => {
+                          if (touchStartXRef.current === null) return;
+                          const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+                          if (endX - touchStartXRef.current > 65 && !habit.completed) {
+                            handleToggleHabitWithFeedback(habit, e);
+                          }
+                          touchStartXRef.current = null;
+                        }}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            toggleHabit(habit.id);
+                            handleToggleHabitWithFeedback(habit, e);
                           }
                         }}
                       >
@@ -310,9 +409,22 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
                           ) : (
                             <div
                               key={day.id}
-                              className={`github-cell level-${day.level} ${hoveredDay?.id === day.id ? 'hovered' : ''}`}
+                              role="button"
+                              tabIndex={0}
+                              className={`github-cell level-${day.level} ${hoveredDay?.id === day.id ? 'hovered' : ''} ${selectedDay?.id === day.id && selectedDay?.dateStr === day.dateStr ? 'selected' : ''}`}
                               onMouseEnter={() => setHoveredDay(day)}
                               onMouseLeave={() => setHoveredDay(null)}
+                              onClick={() => {
+                                playTapSound();
+                                setSelectedDay((prev) => (prev?.dateStr === day.dateStr ? null : day));
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  playTapSound();
+                                  setSelectedDay((prev) => (prev?.dateStr === day.dateStr ? null : day));
+                                }
+                              }}
                               title={`${day.count} completions on ${day.dateStr}`}
                             ></div>
                           )
@@ -354,6 +466,39 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
                   ))}
                 </div>
               </div>
+
+              {selectedDay && (
+                <div className="heatmap-day-popover" role="region" aria-label="Selected day details">
+                  <div className="heatmap-popover-header">
+                    <div>
+                      <strong>{formatLongDate(selectedDay.date)}</strong>
+                      <span className="heatmap-popover-count">
+                        {selectedDay.count} {selectedDay.count === 1 ? 'completion' : 'completions'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="heatmap-popover-close"
+                      onClick={() => setSelectedDay(null)}
+                      aria-label="Close day details"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                  {selectedDayDiaryEntries.length > 0 ? (
+                    <div className="heatmap-popover-diary">
+                      <span className="heatmap-popover-diary-label">Diary Note:</span>
+                      <p className="heatmap-popover-diary-text">
+                        "{selectedDayDiaryEntries[0].snippet}"
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="heatmap-popover-empty">
+                      No diary reflection recorded on this day.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </GlowCard>
@@ -445,6 +590,7 @@ const HabitsTasks: FC<HabitsTasksProps> = ({ onNavigate }) => {
         </div>
       )}
 
+      <XpBurstLayer bursts={xpBursts} />
       <PWAInstallModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
     </div>
   );

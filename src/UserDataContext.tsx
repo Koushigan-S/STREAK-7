@@ -1,12 +1,20 @@
 import { FC, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User, onAuthStateChanged } from 'firebase/auth';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import {
+  DocumentData,
+  DocumentSnapshot,
+  doc,
+  getDocFromServer,
+  onSnapshot,
+  setDoc,
+} from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { Task, Habit, DiaryEntry } from './types';
 import { Quote } from './quotes';
 import { UserDataContext, ToastState } from './userDataStore';
 import {
   MAX_STREAK_FREEZES,
+  clearAllUserStorage,
   readStorage,
   writeStorage,
   getIsoDateStr,
@@ -16,6 +24,7 @@ import {
   rolloverDailyTasks,
   rolloverDailyHabits,
   computeBestStreak,
+  mergeUniqueById,
   formatDiaryTitle,
   getStreakMilestoneLabel,
   createStarterHabits,
@@ -70,6 +79,7 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSyncErrorRef = useRef<number>(0);
 
   const dismissToast = useCallback(() => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -87,18 +97,241 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
     []
   );
 
-  const syncPatchToFirestore = useCallback(async (patch: Record<string, unknown>) => {
-    if (!auth.currentUser) return;
-    try {
-      await setDoc(doc(db, 'users', auth.currentUser.uid), patch, { merge: true });
-    } catch (err) {
+  const reportSyncError = useCallback(
+    (err: unknown) => {
       console.error('Firestore sync error:', err);
-    }
-  }, []);
+      const now = Date.now();
+      if (now - lastSyncErrorRef.current < 15000) return;
+      lastSyncErrorRef.current = now;
+      const code = typeof err === 'object' && err !== null ? (err as { code?: string }).code : undefined;
+      if (code === 'permission-denied') {
+        showToast('Cloud sync blocked by Firestore permissions.');
+      } else if (code === 'not-found') {
+        showToast('Cloud Firestore database is not provisioned yet.');
+      } else if (code !== 'unavailable') {
+        showToast('Cloud sync failed. Changes saved locally.');
+      }
+    },
+    [showToast]
+  );
 
-  // Auth + real-time Firestore snapshot listener
+  const syncPatchToFirestore = useCallback(
+    async (patch: Record<string, unknown>) => {
+      if (!auth.currentUser) return;
+      try {
+        await setDoc(doc(db, 'users', auth.currentUser.uid), patch, { merge: true });
+        localStorage.setItem('streak7_synced_uid', auth.currentUser.uid);
+      } catch (err) {
+        reportSyncError(err);
+      }
+    },
+    [reportSyncError]
+  );
+
+  const applyRemoteSnapshot = useCallback(
+    (uid: string, snap: DocumentSnapshot<DocumentData>) => {
+      const currentToday = getIsoDateStr();
+      const syncedUid = localStorage.getItem('streak7_synced_uid');
+      const hasUnsyncedLocalData = syncedUid === null;
+      const userDocRef = doc(db, 'users', uid);
+
+      // First time this account connects and no server doc exists yet: upload local data if any
+      if (!snap.exists()) {
+        if (snap.metadata.fromCache) return;
+
+        const localTasks = readStorage<Task[]>('streak7_tasks', []);
+        const localHabits = readStorage<Habit[]>('streak7_habits', []);
+        const localDiary = readStorage<DiaryEntry[]>('streak7_diaryEntries', []);
+        const localLog = readStorage<Record<string, number>>('streak7_activityLog', {});
+        const localBest = readStorage<number>('streak7_bestStreak', 0);
+        const localFreezes = readStorage<number>('streak7_streakFreezes', 1);
+        const localQuotes = readStorage<Quote[]>('streak7_favoriteQuotes', []);
+
+        const initialDoc: Record<string, unknown> = {
+          tasks: localTasks,
+          habits: localHabits,
+          diaryEntries: localDiary,
+          activityLog: localLog,
+          bestStreak: computeBestStreak(localHabits, localBest),
+          streakFreezes: localFreezes,
+          favoriteQuotes: localQuotes,
+          lastTaskResetDate: localStorage.getItem('streak7_lastTaskResetDate') || currentToday,
+          lastHabitResetDate: localStorage.getItem('streak7_lastHabitResetDate') || currentToday,
+        };
+
+        localStorage.setItem('streak7_synced_uid', uid);
+        setDoc(userDocRef, initialDoc, { merge: true }).catch(reportSyncError);
+        return;
+      }
+
+      const data = snap.data();
+      const patch: Record<string, unknown> = {};
+
+      const remoteFreezes =
+        typeof data.streakFreezes === 'number'
+          ? data.streakFreezes
+          : readStorage<number>('streak7_streakFreezes', 1);
+
+      // Tasks
+      const remoteTasks = Array.isArray(data.tasks) ? (data.tasks as Task[]) : undefined;
+      if (remoteTasks !== undefined) {
+        const localTasks = hasUnsyncedLocalData ? readStorage<Task[]>('streak7_tasks', []) : [];
+        const baseTasks =
+          hasUnsyncedLocalData && localTasks.length > 0
+            ? mergeUniqueById(remoteTasks, localTasks)
+            : remoteTasks;
+        const taskRollover = rolloverDailyTasks(baseTasks, data.lastTaskResetDate, currentToday);
+        setTasks(taskRollover.tasks);
+        writeStorage('streak7_tasks', taskRollover.tasks);
+        localStorage.setItem('streak7_lastTaskResetDate', currentToday);
+        if (taskRollover.didReset || baseTasks.length !== remoteTasks.length) {
+          patch.tasks = taskRollover.tasks;
+          patch.lastTaskResetDate = currentToday;
+        }
+      } else {
+        const localTasks = readStorage<Task[]>('streak7_tasks', []);
+        if (localTasks.length > 0) {
+          patch.tasks = localTasks;
+          patch.lastTaskResetDate = currentToday;
+        }
+      }
+
+      // Habits
+      const remoteHabits = Array.isArray(data.habits) ? (data.habits as Habit[]) : undefined;
+      if (remoteHabits !== undefined) {
+        const localHabits = hasUnsyncedLocalData ? readStorage<Habit[]>('streak7_habits', []) : [];
+        const baseHabits =
+          hasUnsyncedLocalData && localHabits.length > 0
+            ? mergeUniqueById(remoteHabits, localHabits)
+            : remoteHabits;
+        const habitRollover = rolloverDailyHabits(
+          baseHabits,
+          data.lastHabitResetDate,
+          remoteFreezes,
+          currentToday
+        );
+        setHabits(habitRollover.habits);
+        setStreakFreezes(habitRollover.streakFreezes);
+        writeStorage('streak7_habits', habitRollover.habits);
+        writeStorage('streak7_streakFreezes', habitRollover.streakFreezes);
+        localStorage.setItem('streak7_lastHabitResetDate', currentToday);
+        if (habitRollover.didReset || baseHabits.length !== remoteHabits.length) {
+          patch.habits = habitRollover.habits;
+          patch.lastHabitResetDate = currentToday;
+          patch.streakFreezes = habitRollover.streakFreezes;
+          if (habitRollover.freezeUsed) {
+            showToast('Streak Freeze used! Your active habit streaks were protected.');
+          }
+        }
+      } else {
+        const localHabits = readStorage<Habit[]>('streak7_habits', []);
+        if (localHabits.length > 0) {
+          patch.habits = localHabits;
+          patch.lastHabitResetDate = currentToday;
+          patch.streakFreezes = remoteFreezes;
+        } else if (typeof data.streakFreezes === 'number') {
+          setStreakFreezes(data.streakFreezes);
+          writeStorage('streak7_streakFreezes', data.streakFreezes);
+        }
+      }
+
+      // Diary Entries
+      const remoteDiary = Array.isArray(data.diaryEntries) ? (data.diaryEntries as DiaryEntry[]) : undefined;
+      if (remoteDiary !== undefined) {
+        const localDiary = hasUnsyncedLocalData ? readStorage<DiaryEntry[]>('streak7_diaryEntries', []) : [];
+        const mergedDiary =
+          hasUnsyncedLocalData && localDiary.length > 0
+            ? mergeUniqueById(remoteDiary, localDiary)
+            : remoteDiary;
+        setDiaryEntries(mergedDiary);
+        writeStorage('streak7_diaryEntries', mergedDiary);
+        if (mergedDiary.length !== remoteDiary.length) {
+          patch.diaryEntries = mergedDiary;
+        }
+      } else {
+        const localDiary = readStorage<DiaryEntry[]>('streak7_diaryEntries', []);
+        if (localDiary.length > 0) {
+          patch.diaryEntries = localDiary;
+        }
+      }
+
+      // Activity Log
+      if (data.activityLog !== undefined && typeof data.activityLog === 'object' && data.activityLog !== null) {
+        const remoteLog = data.activityLog as Record<string, number>;
+        const localLog = hasUnsyncedLocalData ? readStorage<Record<string, number>>('streak7_activityLog', {}) : {};
+        const mergedLog: Record<string, number> = { ...remoteLog };
+        let logChanged = false;
+        for (const [k, v] of Object.entries(localLog)) {
+          if ((mergedLog[k] || 0) < v) {
+            mergedLog[k] = v;
+            logChanged = true;
+          }
+        }
+        setActivityLog(mergedLog);
+        writeStorage('streak7_activityLog', mergedLog);
+        if (logChanged) patch.activityLog = mergedLog;
+      } else {
+        const localLog = readStorage<Record<string, number>>('streak7_activityLog', {});
+        if (Object.keys(localLog).length > 0) {
+          patch.activityLog = localLog;
+        }
+      }
+
+      // Best Streak
+      if (typeof data.bestStreak === 'number') {
+        const localBest = hasUnsyncedLocalData ? readStorage<number>('streak7_bestStreak', 0) : 0;
+        const best = Math.max(data.bestStreak, localBest);
+        setStoredBestStreak(best);
+        writeStorage('streak7_bestStreak', best);
+        if (best !== data.bestStreak) patch.bestStreak = best;
+      }
+
+      // Favorite Quotes
+      if (Array.isArray(data.favoriteQuotes)) {
+        setFavoriteQuotes(data.favoriteQuotes as Quote[]);
+        writeStorage('streak7_favoriteQuotes', data.favoriteQuotes);
+      }
+
+      localStorage.setItem('streak7_synced_uid', uid);
+
+      if (Object.keys(patch).length > 0) {
+        setDoc(userDocRef, patch, { merge: true }).catch(reportSyncError);
+      }
+    },
+    [reportSyncError, showToast]
+  );
+
+  // Auth + real-time Firestore snapshot listener + foreground/online resync
   useEffect(() => {
     let unsubscribeSnapshot: (() => void) | null = null;
+    let lastServerFetchAt = 0;
+
+    const forceServerSync = () => {
+      const currentUser = auth.currentUser;
+      if (!currentUser) return;
+      const now = Date.now();
+      if (now - lastServerFetchAt < 2000) return;
+      lastServerFetchAt = now;
+
+      getDocFromServer(doc(db, 'users', currentUser.uid))
+        .then((snap) => applyRemoteSnapshot(currentUser.uid, snap))
+        .catch(() => {
+          // Offline or transient network error; onSnapshot will deliver when online
+        });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        forceServerSync();
+      }
+    };
+
+    const handleOnline = () => {
+      forceServerSync();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleOnline);
 
     const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
       if (unsubscribeSnapshot) {
@@ -108,98 +341,53 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
       setUser(currentUser);
       if (currentUser) {
+        const prevSyncedUid = localStorage.getItem('streak7_synced_uid');
+        if (prevSyncedUid && prevSyncedUid !== currentUser.uid) {
+          // Switched Google accounts on this browser: clear previous account's local cache
+          clearAllUserStorage();
+          setTasks([]);
+          setHabits([]);
+          setDiaryEntries([]);
+          setActivityLog({});
+          setStoredBestStreak(0);
+          setStreakFreezes(1);
+          setFavoriteQuotes([]);
+        }
+
         setUserName(currentUser.displayName || currentUser.email?.split('@')[0] || 'Streak Builder');
 
         const userDocRef = doc(db, 'users', currentUser.uid);
         unsubscribeSnapshot = onSnapshot(
           userDocRef,
-          (snap) => {
-            if (!snap.exists()) return;
-            const data = snap.data();
-            const currentToday = getIsoDateStr();
-            const patch: Record<string, unknown> = {};
-
-            const remoteFreezes =
-              typeof data.streakFreezes === 'number' ? data.streakFreezes : readStorage<number>('streak7_streakFreezes', 1);
-
-            if (data.tasks !== undefined) {
-              const taskRollover = rolloverDailyTasks(data.tasks as Task[], data.lastTaskResetDate, currentToday);
-              setTasks(taskRollover.tasks);
-              writeStorage('streak7_tasks', taskRollover.tasks);
-              localStorage.setItem('streak7_lastTaskResetDate', currentToday);
-              if (taskRollover.didReset) {
-                patch.tasks = taskRollover.tasks;
-                patch.lastTaskResetDate = currentToday;
-              }
-            }
-
-            if (data.habits !== undefined) {
-              const habitRollover = rolloverDailyHabits(
-                data.habits as Habit[],
-                data.lastHabitResetDate,
-                remoteFreezes,
-                currentToday
-              );
-              setHabits(habitRollover.habits);
-              setStreakFreezes(habitRollover.streakFreezes);
-              writeStorage('streak7_habits', habitRollover.habits);
-              writeStorage('streak7_streakFreezes', habitRollover.streakFreezes);
-              localStorage.setItem('streak7_lastHabitResetDate', currentToday);
-              if (habitRollover.didReset) {
-                patch.habits = habitRollover.habits;
-                patch.lastHabitResetDate = currentToday;
-                patch.streakFreezes = habitRollover.streakFreezes;
-                if (habitRollover.freezeUsed) {
-                  showToast('Streak Freeze used! Your active habit streaks were protected.');
-                }
-              }
-            } else if (typeof data.streakFreezes === 'number') {
-              setStreakFreezes(data.streakFreezes);
-              writeStorage('streak7_streakFreezes', data.streakFreezes);
-            }
-
-            if (data.diaryEntries !== undefined) {
-              setDiaryEntries(data.diaryEntries as DiaryEntry[]);
-              writeStorage('streak7_diaryEntries', data.diaryEntries);
-            }
-
-            if (data.activityLog !== undefined) {
-              setActivityLog(data.activityLog as Record<string, number>);
-              writeStorage('streak7_activityLog', data.activityLog);
-            }
-
-            if (typeof data.bestStreak === 'number') {
-              setStoredBestStreak(data.bestStreak);
-              writeStorage('streak7_bestStreak', data.bestStreak);
-            }
-
-            if (Array.isArray(data.favoriteQuotes)) {
-              setFavoriteQuotes(data.favoriteQuotes as Quote[]);
-              writeStorage('streak7_favoriteQuotes', data.favoriteQuotes);
-            }
-
-            if (Object.keys(patch).length > 0) {
-              setDoc(userDocRef, patch, { merge: true }).catch((err) => {
-                console.error('Firestore rollover patch error:', err);
-              });
-            }
-          },
-          (err) => {
-            console.error('Firestore snapshot listener error:', err);
-          }
+          (snap) => applyRemoteSnapshot(currentUser.uid, snap),
+          (err) => reportSyncError(err)
         );
       } else {
+        // Signed out: reset in-memory state and clear cached user data
+        const hadSyncedUid = localStorage.getItem('streak7_synced_uid');
+        if (hadSyncedUid) {
+          clearAllUserStorage();
+          setTasks([]);
+          setHabits([]);
+          setDiaryEntries([]);
+          setActivityLog({});
+          setStoredBestStreak(0);
+          setStreakFreezes(1);
+          setFavoriteQuotes([]);
+        }
         setUserName('');
       }
       setAuthResolved(true);
     });
 
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', handleOnline);
       if (unsubscribeSnapshot) unsubscribeSnapshot();
       unsubscribeAuth();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-  }, [showToast]);
+  }, [applyRemoteSnapshot, reportSyncError]);
 
   // Midnight automatic rollover timer
   useEffect(() => {
@@ -406,19 +594,22 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
             completed: true,
             streak: newStreak,
             bestStreak: Math.max(h.bestStreak || 0, newStreak),
-            prevLastCompletedDate: h.lastCompletedDate,
+            ...(h.lastCompletedDate ? { prevLastCompletedDate: h.lastCompletedDate } : {}),
             lastCompletedDate: todayIso,
           };
         }
 
         const newStreak = Math.max(0, (h.streak || 0) - 1);
         const restoredDate = h.prevLastCompletedDate ?? (newStreak > 0 ? yesterdayIso : undefined);
+        const { prevLastCompletedDate: _prev, lastCompletedDate: _last, ...rest } = h;
+        void _prev;
+        void _last;
+
         return {
-          ...h,
+          ...rest,
           completed: false,
           streak: newStreak,
-          lastCompletedDate: restoredDate,
-          prevLastCompletedDate: undefined,
+          ...(restoredDate ? { lastCompletedDate: restoredDate } : {}),
         };
       });
 
@@ -579,4 +770,3 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
   return <UserDataContext.Provider value={value}>{children}</UserDataContext.Provider>;
 };
-

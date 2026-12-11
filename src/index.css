@@ -87,6 +87,58 @@
   --heatmap-level-4: #61E002;
 }
 
+/* Royal Burgundy Theme */
+[data-theme="burgundy"], html[data-theme="burgundy"] {
+  --color-bg: #130D10;
+  --color-surface: #1D1418;
+  --color-surface-elevated: #281C22;
+  --color-primary: #B91C45;
+  --color-primary-hover: #D42655;
+  --color-primary-dark: #861431;
+  --color-primary-light: rgba(185, 28, 69, 0.22);
+  --color-heading: #F5EFF2;
+  --color-text-main: #F5EFF2;
+  --color-text-muted: #A8949D;
+  --color-border: #3B2830;
+  --color-border-subtle: #2B1D23;
+  --color-accent-amber: #E14169;
+  --color-accent-amber-light: rgba(225, 65, 105, 0.2);
+  --glow-color-1: rgba(185, 28, 69, 0.28);
+  --glow-color-2: rgba(225, 65, 105, 0.42);
+
+  --heatmap-empty: #26191F;
+  --heatmap-level-1: rgba(185, 28, 69, 0.32);
+  --heatmap-level-2: rgba(185, 28, 69, 0.62);
+  --heatmap-level-3: #B91C45;
+  --heatmap-level-4: #E14169;
+}
+
+/* Frost Cyan (Arcane Blue) Theme */
+[data-theme="cyan"], html[data-theme="cyan"] {
+  --color-bg: #0D151C;
+  --color-surface: #15222D;
+  --color-surface-elevated: #1D2E3D;
+  --color-primary: #00B4D8;
+  --color-primary-hover: #38BDF8;
+  --color-primary-dark: #0284C7;
+  --color-primary-light: rgba(0, 180, 216, 0.2);
+  --color-heading: #F0F9FF;
+  --color-text-main: #F0F9FF;
+  --color-text-muted: #8FA8BA;
+  --color-border: #263B4D;
+  --color-border-subtle: #1D2E3D;
+  --color-accent-amber: #38BDF8;
+  --color-accent-amber-light: rgba(56, 189, 248, 0.2);
+  --glow-color-1: rgba(0, 180, 216, 0.28);
+  --glow-color-2: rgba(56, 189, 248, 0.42);
+
+  --heatmap-empty: #192936;
+  --heatmap-level-1: rgba(0, 180, 216, 0.3);
+  --heatmap-level-2: rgba(0, 180, 216, 0.6);
+  --heatmap-level-3: #00B4D8;
+  --heatmap-level-4: #38BDF8;
+}
+
 *, *::before, *::after {
   box-sizing: border-box;
 }

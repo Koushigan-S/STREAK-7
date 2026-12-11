@@ -1,14 +1,16 @@
 import { useState, useMemo, FC } from 'react';
-import { Menu, Download } from 'lucide-react';
+import { Menu, Download, Flame, Trophy, BookOpen, Compass, CheckCircle2, Shield, Lock } from 'lucide-react';
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer } from 'recharts';
 import Sidebar from './Sidebar';
 import GlowCard from './GlowCard';
+import AnimatedNumber from './AnimatedNumber';
 import './Stats.css';
 import { OnNavigateFn, RadarSubject } from './types';
 import { usePWAInstall } from './usePWAInstall';
 import { PWAInstallModal } from './PWAInstallModal';
 import { useUserData } from './useUserData';
 import { HABIT_CATEGORIES } from './appUtils';
+import { computeAchievementBadges, AchievementBadge } from './gamificationUtils';
 
 export interface StatsProps {
   userName?: string;
@@ -18,7 +20,31 @@ export interface StatsProps {
 const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const { isModalOpen, setIsModalOpen, triggerInstall } = usePWAInstall();
-  const { habits, tasks } = useUserData();
+  const { habits, tasks, diaryEntries, bestStreak, streakFreezes } = useUserData();
+
+  const badges = useMemo(
+    () => computeAchievementBadges(habits, tasks, diaryEntries, bestStreak, streakFreezes),
+    [habits, tasks, diaryEntries, bestStreak, streakFreezes]
+  );
+
+  const unlockedCount = useMemo(() => badges.filter((b) => b.unlocked).length, [badges]);
+
+  const renderBadgeIcon = (icon: AchievementBadge['icon']) => {
+    switch (icon) {
+      case 'flame':
+        return <Flame size={22} />;
+      case 'trophy':
+        return <Trophy size={22} />;
+      case 'book':
+        return <BookOpen size={22} />;
+      case 'compass':
+        return <Compass size={22} />;
+      case 'check':
+        return <CheckCircle2 size={22} />;
+      case 'shield':
+        return <Shield size={22} />;
+    }
+  };
 
   const currentStreak = useMemo(() => {
     if (habits.length === 0) return 0;
@@ -86,7 +112,7 @@ const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
           <h1 className="stats-greeting">{userName || 'Streak Builder'}, here's a look at your journey so far</h1>
           <GlowCard className="stat-card streak-card">
             <h3 className="stat-title">Current Streak</h3>
-            <p className="stat-value">{currentStreak}</p>
+            <p className="stat-value"><AnimatedNumber value={currentStreak} /></p>
           </GlowCard>
         </div>
 
@@ -160,6 +186,44 @@ const Stats: FC<StatsProps> = ({ userName, onNavigate }) => {
                 </div>
               </div>
             </GlowCard>
+          </div>
+        </div>
+
+        {/* Trophy Room / Unlockable Badges */}
+        <div className="trophy-room-section">
+          <div className="trophy-room-header">
+            <h2 className="trophy-room-title">
+              <Trophy size={20} color="var(--color-primary)" /> Trophy Room
+            </h2>
+            <span className="trophy-room-count">
+              {unlockedCount} / {badges.length} Unlocked
+            </span>
+          </div>
+
+          <div className="trophy-grid">
+            {badges.map((badge) => {
+              const pct = Math.min(100, Math.round((badge.progress / badge.target) * 100));
+              return (
+                <GlowCard
+                  key={badge.id}
+                  className={`trophy-card ${badge.unlocked ? 'unlocked' : 'locked'}`}
+                >
+                  <div className="trophy-card-top">
+                    <div className="trophy-icon-wrap">
+                      {renderBadgeIcon(badge.icon)}
+                    </div>
+                    <span className="trophy-status-pill">
+                      {badge.unlocked ? 'Unlocked' : <><Lock size={11} /> {badge.progress}/{badge.target}</>}
+                    </span>
+                  </div>
+                  <h4 className="trophy-name">{badge.title}</h4>
+                  <p className="trophy-desc">{badge.description}</p>
+                  <div className="trophy-progress-track">
+                    <div className="trophy-progress-fill" style={{ width: `${pct}%` }} />
+                  </div>
+                </GlowCard>
+              );
+            })}
           </div>
         </div>
       </div>

@@ -3,6 +3,29 @@ import { Habit, Task, DiaryEntry } from './types';
 export const HABIT_CATEGORIES = ['Study', 'Work', 'Health', 'Challenges', 'Others'] as const;
 export const MAX_STREAK_FREEZES = 3;
 
+const USER_STORAGE_KEYS = [
+  'streak7_tasks',
+  'streak7_habits',
+  'streak7_diaryEntries',
+  'streak7_activityLog',
+  'streak7_bestStreak',
+  'streak7_streakFreezes',
+  'streak7_favoriteQuotes',
+  'streak7_lastTaskResetDate',
+  'streak7_lastHabitResetDate',
+  'streak7_synced_uid',
+] as const;
+
+export const clearAllUserStorage = (): void => {
+  try {
+    for (const key of USER_STORAGE_KEYS) {
+      localStorage.removeItem(key);
+    }
+  } catch (err) {
+    console.error('Failed to clear user storage:', err);
+  }
+};
+
 export const readStorage = <T>(key: string, fallback: T): T => {
   try {
     const saved = localStorage.getItem(key);
@@ -71,7 +94,6 @@ export const rolloverDailyHabits = (
     return { habits, didReset: !lastResetDate, streakFreezes, freezeUsed: false };
   }
 
-  // Only allow freeze protection if user only missed yesterday (lastResetDate === yesterdayIso)
   const missedOnlyOneDay = lastResetDate === yesterdayIso;
   const hasStreakAtRisk = habits.some((habit) => {
     const completedDate = habit.lastCompletedDate || (habit.completed ? lastResetDate : undefined);
@@ -87,14 +109,18 @@ export const rolloverDailyHabits = (
     const keptWithFreeze = canUseFreeze && (habit.streak || 0) > 0;
     const keptStreak = keptNaturally || keptWithFreeze;
     const bestStreak = Math.max(habit.bestStreak || 0, habit.streak || 0);
+    const nextCompletedDate = keptWithFreeze && !keptNaturally ? yesterdayIso : completedDate;
+
+    const { prevLastCompletedDate: _prev, lastCompletedDate: _last, ...rest } = habit;
+    void _prev;
+    void _last;
 
     return {
-      ...habit,
+      ...rest,
       completed: completedDate === todayIso,
       streak: keptStreak ? habit.streak : 0,
       bestStreak,
-      lastCompletedDate: keptWithFreeze && !keptNaturally ? yesterdayIso : completedDate,
-      prevLastCompletedDate: undefined,
+      ...(nextCompletedDate ? { lastCompletedDate: nextCompletedDate } : {}),
     };
   });
 
@@ -112,6 +138,18 @@ export const computeBestStreak = (habits: Habit[], storedBest: number = 0): numb
     ...habits.map((h) => Math.max(h.streak || 0, h.bestStreak || 0))
   );
   return Math.max(storedBest, maxFromHabits);
+};
+
+export const mergeUniqueById = <T extends { id: number }>(primary: T[], secondary: T[]): T[] => {
+  const seen = new Set(primary.map((item) => item.id));
+  const merged = [...primary];
+  for (const item of secondary) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
 };
 
 export const formatDiaryTitle = (text: string, maxLength: number = 28): string => {
