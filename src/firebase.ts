@@ -34,6 +34,7 @@ try {
   firestoreInstance = initializeFirestore(app, {
     localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
     ignoreUndefinedProperties: true,
+    experimentalAutoDetectLongPolling: true,
   });
 } catch {
   firestoreInstance = getFirestore(app);

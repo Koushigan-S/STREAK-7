@@ -11,7 +11,7 @@ import {
 import { auth, db } from './firebase';
 import { Task, Habit, DiaryEntry, ThemePalette } from './types';
 import { Quote } from './quotes';
-import { UserDataContext, ToastState } from './userDataStore';
+import { UserDataContext, ToastState, SyncStatus } from './userDataStore';
 import { applyTheme, getSavedTheme } from './themeUtils';
 import { isSoundEnabled, setSoundEnabled as persistSoundEnabled } from './soundEffects';
 import { DailyXpGoal, getDailyXpGoal, setDailyXpGoal as persistDailyXpGoal } from './gamificationUtils';
@@ -27,7 +27,6 @@ import {
   rolloverDailyTasks,
   rolloverDailyHabits,
   computeBestStreak,
-  mergeUniqueById,
   formatDiaryTitle,
   getStreakMilestoneLabel,
   createStarterHabits,
@@ -82,10 +81,14 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const [themePalette, setThemePalette] = useState<ThemePalette>(getSavedTheme);
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(isSoundEnabled);
   const [dailyXpGoal, setDailyXpGoalState] = useState<DailyXpGoal>(getDailyXpGoal);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const [syncErrorMessage, setSyncErrorMessage] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
 
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSyncErrorRef = useRef<number>(0);
+  const lastLocalWriteAtRef = useRef<number>(0);
 
   const dismissToast = useCallback(() => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -106,10 +109,19 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const reportSyncError = useCallback(
     (err: unknown) => {
       console.error('Firestore sync error:', err);
+      const code = typeof err === 'object' && err !== null ? (err as { code?: string }).code : undefined;
+      const msg = typeof err === 'object' && err !== null ? (err as { message?: string }).message : undefined;
+      if (code === 'unavailable') {
+        setSyncStatus('offline');
+        setSyncErrorMessage('Offline — will sync when reconnected');
+      } else {
+        setSyncStatus('error');
+        setSyncErrorMessage(code ? `${code}${msg ? `: ${msg}` : ''}` : msg || 'Sync failed');
+      }
+
       const now = Date.now();
       if (now - lastSyncErrorRef.current < 15000) return;
       lastSyncErrorRef.current = now;
-      const code = typeof err === 'object' && err !== null ? (err as { code?: string }).code : undefined;
       if (code === 'permission-denied') {
         showToast('Cloud sync blocked by Firestore permissions.');
       } else if (code === 'not-found') {
@@ -124,9 +136,14 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const syncPatchToFirestore = useCallback(
     async (patch: Record<string, unknown>) => {
       if (!auth.currentUser) return;
+      lastLocalWriteAtRef.current = Date.now();
+      setSyncStatus('syncing');
       try {
         await setDoc(doc(db, 'users', auth.currentUser.uid), patch, { merge: true });
         localStorage.setItem('streak7_synced_uid', auth.currentUser.uid);
+        setSyncStatus('synced');
+        setSyncErrorMessage(null);
+        setLastSyncedAt(Date.now());
       } catch (err) {
         reportSyncError(err);
       }
@@ -137,11 +154,9 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const applyRemoteSnapshot = useCallback(
     (uid: string, snap: DocumentSnapshot<DocumentData>) => {
       const currentToday = getIsoDateStr();
-      const syncedUid = localStorage.getItem('streak7_synced_uid');
-      const hasUnsyncedLocalData = syncedUid === null;
       const userDocRef = doc(db, 'users', uid);
 
-      // First time this account connects and no server doc exists yet: upload local data if any
+      // First time this account connects and no server doc exists yet: initialize cloud doc
       if (!snap.exists()) {
         if (snap.metadata.fromCache) return;
 
@@ -173,8 +188,15 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
           lastHabitResetDate: localStorage.getItem('streak7_lastHabitResetDate') || currentToday,
         };
 
-        localStorage.setItem('streak7_synced_uid', uid);
-        setDoc(userDocRef, initialDoc, { merge: true }).catch(reportSyncError);
+        lastLocalWriteAtRef.current = Date.now();
+        setDoc(userDocRef, initialDoc, { merge: true })
+          .then(() => {
+            localStorage.setItem('streak7_synced_uid', uid);
+            setSyncStatus('synced');
+            setSyncErrorMessage(null);
+            setLastSyncedAt(Date.now());
+          })
+          .catch(reportSyncError);
         return;
       }
 
@@ -184,127 +206,63 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       const remoteFreezes =
         typeof data.streakFreezes === 'number'
           ? data.streakFreezes
-          : readStorage<number>('streak7_streakFreezes', 1);
+          : 1;
 
-      // Tasks
-      const remoteTasks = Array.isArray(data.tasks) ? (data.tasks as Task[]) : undefined;
-      if (remoteTasks !== undefined) {
-        const localTasks = hasUnsyncedLocalData ? readStorage<Task[]>('streak7_tasks', []) : [];
-        const baseTasks =
-          hasUnsyncedLocalData && localTasks.length > 0
-            ? mergeUniqueById(remoteTasks, localTasks)
-            : remoteTasks;
-        const taskRollover = rolloverDailyTasks(baseTasks, data.lastTaskResetDate, currentToday);
-        setTasks(taskRollover.tasks);
-        writeStorage('streak7_tasks', taskRollover.tasks);
-        localStorage.setItem('streak7_lastTaskResetDate', currentToday);
-        if (taskRollover.didReset || baseTasks.length !== remoteTasks.length) {
-          patch.tasks = taskRollover.tasks;
-          patch.lastTaskResetDate = currentToday;
-        }
-      } else {
-        const localTasks = readStorage<Task[]>('streak7_tasks', []);
-        if (localTasks.length > 0) {
-          patch.tasks = localTasks;
-          patch.lastTaskResetDate = currentToday;
-        }
+      // Tasks (Firestore is the authoritative source of truth across devices)
+      const remoteTasks = Array.isArray(data.tasks) ? (data.tasks as Task[]) : [];
+      const taskRollover = rolloverDailyTasks(remoteTasks, data.lastTaskResetDate, currentToday);
+      setTasks(taskRollover.tasks);
+      writeStorage('streak7_tasks', taskRollover.tasks);
+      localStorage.setItem('streak7_lastTaskResetDate', currentToday);
+      if (Array.isArray(data.tasks) && taskRollover.didReset) {
+        patch.tasks = taskRollover.tasks;
+        patch.lastTaskResetDate = currentToday;
       }
 
-      // Habits
-      const remoteHabits = Array.isArray(data.habits) ? (data.habits as Habit[]) : undefined;
-      if (remoteHabits !== undefined) {
-        const localHabits = hasUnsyncedLocalData ? readStorage<Habit[]>('streak7_habits', []) : [];
-        const baseHabits =
-          hasUnsyncedLocalData && localHabits.length > 0
-            ? mergeUniqueById(remoteHabits, localHabits)
-            : remoteHabits;
-        const habitRollover = rolloverDailyHabits(
-          baseHabits,
-          data.lastHabitResetDate,
-          remoteFreezes,
-          currentToday
-        );
-        setHabits(habitRollover.habits);
-        setStreakFreezes(habitRollover.streakFreezes);
-        writeStorage('streak7_habits', habitRollover.habits);
-        writeStorage('streak7_streakFreezes', habitRollover.streakFreezes);
-        localStorage.setItem('streak7_lastHabitResetDate', currentToday);
-        if (habitRollover.didReset || baseHabits.length !== remoteHabits.length) {
-          patch.habits = habitRollover.habits;
-          patch.lastHabitResetDate = currentToday;
-          patch.streakFreezes = habitRollover.streakFreezes;
-          if (habitRollover.freezeUsed) {
-            showToast('Streak Freeze used! Your active habit streaks were protected.');
-          }
-        }
-      } else {
-        const localHabits = readStorage<Habit[]>('streak7_habits', []);
-        if (localHabits.length > 0) {
-          patch.habits = localHabits;
-          patch.lastHabitResetDate = currentToday;
-          patch.streakFreezes = remoteFreezes;
-        } else if (typeof data.streakFreezes === 'number') {
-          setStreakFreezes(data.streakFreezes);
-          writeStorage('streak7_streakFreezes', data.streakFreezes);
+      // Habits (Firestore is the authoritative source of truth across devices)
+      const remoteHabits = Array.isArray(data.habits) ? (data.habits as Habit[]) : [];
+      const habitRollover = rolloverDailyHabits(
+        remoteHabits,
+        data.lastHabitResetDate,
+        remoteFreezes,
+        currentToday
+      );
+      setHabits(habitRollover.habits);
+      setStreakFreezes(habitRollover.streakFreezes);
+      writeStorage('streak7_habits', habitRollover.habits);
+      writeStorage('streak7_streakFreezes', habitRollover.streakFreezes);
+      localStorage.setItem('streak7_lastHabitResetDate', currentToday);
+      if (Array.isArray(data.habits) && habitRollover.didReset) {
+        patch.habits = habitRollover.habits;
+        patch.lastHabitResetDate = currentToday;
+        patch.streakFreezes = habitRollover.streakFreezes;
+        if (habitRollover.freezeUsed) {
+          showToast('Streak Freeze used! Your active habit streaks were protected.');
         }
       }
 
       // Diary Entries
-      const remoteDiary = Array.isArray(data.diaryEntries) ? (data.diaryEntries as DiaryEntry[]) : undefined;
-      if (remoteDiary !== undefined) {
-        const localDiary = hasUnsyncedLocalData ? readStorage<DiaryEntry[]>('streak7_diaryEntries', []) : [];
-        const mergedDiary =
-          hasUnsyncedLocalData && localDiary.length > 0
-            ? mergeUniqueById(remoteDiary, localDiary)
-            : remoteDiary;
-        setDiaryEntries(mergedDiary);
-        writeStorage('streak7_diaryEntries', mergedDiary);
-        if (mergedDiary.length !== remoteDiary.length) {
-          patch.diaryEntries = mergedDiary;
-        }
-      } else {
-        const localDiary = readStorage<DiaryEntry[]>('streak7_diaryEntries', []);
-        if (localDiary.length > 0) {
-          patch.diaryEntries = localDiary;
-        }
-      }
+      const remoteDiary = Array.isArray(data.diaryEntries) ? (data.diaryEntries as DiaryEntry[]) : [];
+      setDiaryEntries(remoteDiary);
+      writeStorage('streak7_diaryEntries', remoteDiary);
 
       // Activity Log
-      if (data.activityLog !== undefined && typeof data.activityLog === 'object' && data.activityLog !== null) {
-        const remoteLog = data.activityLog as Record<string, number>;
-        const localLog = hasUnsyncedLocalData ? readStorage<Record<string, number>>('streak7_activityLog', {}) : {};
-        const mergedLog: Record<string, number> = { ...remoteLog };
-        let logChanged = false;
-        for (const [k, v] of Object.entries(localLog)) {
-          if ((mergedLog[k] || 0) < v) {
-            mergedLog[k] = v;
-            logChanged = true;
-          }
-        }
-        setActivityLog(mergedLog);
-        writeStorage('streak7_activityLog', mergedLog);
-        if (logChanged) patch.activityLog = mergedLog;
-      } else {
-        const localLog = readStorage<Record<string, number>>('streak7_activityLog', {});
-        if (Object.keys(localLog).length > 0) {
-          patch.activityLog = localLog;
-        }
-      }
+      const remoteLog =
+        data.activityLog !== undefined && typeof data.activityLog === 'object' && data.activityLog !== null
+          ? (data.activityLog as Record<string, number>)
+          : {};
+      setActivityLog(remoteLog);
+      writeStorage('streak7_activityLog', remoteLog);
 
       // Best Streak
-      if (typeof data.bestStreak === 'number') {
-        const localBest = hasUnsyncedLocalData ? readStorage<number>('streak7_bestStreak', 0) : 0;
-        const best = Math.max(data.bestStreak, localBest);
-        setStoredBestStreak(best);
-        writeStorage('streak7_bestStreak', best);
-        if (best !== data.bestStreak) patch.bestStreak = best;
-      }
+      const remoteBest = typeof data.bestStreak === 'number' ? data.bestStreak : 0;
+      setStoredBestStreak(remoteBest);
+      writeStorage('streak7_bestStreak', remoteBest);
 
       // Favorite Quotes
-      if (Array.isArray(data.favoriteQuotes)) {
-        setFavoriteQuotes(data.favoriteQuotes as Quote[]);
-        writeStorage('streak7_favoriteQuotes', data.favoriteQuotes);
-      }
+      const remoteQuotes = Array.isArray(data.favoriteQuotes) ? (data.favoriteQuotes as Quote[]) : [];
+      setFavoriteQuotes(remoteQuotes);
+      writeStorage('streak7_favoriteQuotes', remoteQuotes);
 
       // Cross-device Preferences (Theme, Sound, Daily XP Goal, Display Name)
       if (
@@ -332,13 +290,33 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       }
 
       localStorage.setItem('streak7_synced_uid', uid);
+      if (!snap.metadata.fromCache) {
+        setSyncStatus('synced');
+        setSyncErrorMessage(null);
+        setLastSyncedAt(Date.now());
+      }
 
       if (Object.keys(patch).length > 0 && !snap.metadata.fromCache) {
+        lastLocalWriteAtRef.current = Date.now();
         setDoc(userDocRef, patch, { merge: true }).catch(reportSyncError);
       }
     },
     [reportSyncError, showToast]
   );
+
+  const forceSyncNow = useCallback(async () => {
+    const currentUser = auth.currentUser;
+    if (!currentUser) return;
+    const fetchStartedAt = Date.now();
+    setSyncStatus('syncing');
+    try {
+      const snap = await getDocFromServer(doc(db, 'users', currentUser.uid));
+      if (lastLocalWriteAtRef.current > fetchStartedAt) return;
+      applyRemoteSnapshot(currentUser.uid, snap);
+    } catch (err) {
+      reportSyncError(err);
+    }
+  }, [applyRemoteSnapshot, reportSyncError]);
 
   // Auth + real-time Firestore snapshot listener + foreground/online resync
   useEffect(() => {
@@ -351,9 +329,13 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       const now = Date.now();
       if (now - lastServerFetchAt < 2000) return;
       lastServerFetchAt = now;
+      const fetchStartedAt = now;
 
       getDocFromServer(doc(db, 'users', currentUser.uid))
-        .then((snap) => applyRemoteSnapshot(currentUser.uid, snap))
+        .then((snap) => {
+          if (lastLocalWriteAtRef.current > fetchStartedAt) return;
+          applyRemoteSnapshot(currentUser.uid, snap);
+        })
         .catch(() => {
           // Offline or transient network error; onSnapshot will deliver when online
         });
@@ -402,6 +384,8 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
         }
 
         setUserName(currentUser.displayName || currentUser.email?.split('@')[0] || 'Streak Builder');
+        setSyncStatus('syncing');
+        setSyncErrorMessage(null);
 
         const userDocRef = doc(db, 'users', currentUser.uid);
         unsubscribeSnapshot = onSnapshot(
@@ -432,6 +416,9 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
           persistDailyXpGoal(50);
         }
         setUserName('');
+        setSyncStatus('idle');
+        setSyncErrorMessage(null);
+        setLastSyncedAt(null);
       }
       setAuthResolved(true);
     });
@@ -821,6 +808,9 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       themePalette,
       soundEnabled,
       dailyXpGoal,
+      syncStatus,
+      syncErrorMessage,
+      lastSyncedAt,
       toast,
       dismissToast,
       showToast,
@@ -840,6 +830,7 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       updateSoundEnabled,
       updateDailyXpGoal,
       updateDisplayName,
+      forceSyncNow,
     }),
     [
       user,
@@ -855,6 +846,9 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       themePalette,
       soundEnabled,
       dailyXpGoal,
+      syncStatus,
+      syncErrorMessage,
+      lastSyncedAt,
       toast,
       dismissToast,
       showToast,
@@ -874,6 +868,7 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       updateSoundEnabled,
       updateDailyXpGoal,
       updateDisplayName,
+      forceSyncNow,
     ]
   );
 

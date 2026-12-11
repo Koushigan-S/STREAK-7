@@ -11,18 +11,18 @@ rules_version = '2';
 // Operations: single-document get/onSnapshot, merge setDoc (create/update), deleteDoc
 // Fields (all optional at document level to support setDoc(..., { merge: true })):
 //   - tasks: list<Task> (optional, max 500 items)
-//       Task map: { id: number, title: string (1..500), completed: bool, isRed?: bool }
+//       Task map: { id: number, title: string (1..500), completed: bool, isRed?: bool | null }
 //   - habits: list<Habit> (optional, max 500 items)
 //       Habit map: {
 //         id: number,
 //         title: string (1..500),
 //         streak: number (0..100000),
-//         bestStreak?: number (0..100000),
+//         bestStreak?: number (0..100000) | null,
 //         category: string (1..50),
 //         completed: bool,
-//         isActive?: bool,
-//         lastCompletedDate?: string (0..32),
-//         prevLastCompletedDate?: string (0..32)
+//         isActive?: bool | null,
+//         lastCompletedDate?: string (0..32) | null,
+//         prevLastCompletedDate?: string (0..32) | null
 //       }
 //   - diaryEntries: list<DiaryEntry> (optional, max 2000 items)
 //       DiaryEntry map: {
@@ -75,6 +75,25 @@ service cloud.firestore {
              request.resource.data.uid == resource.data.uid;
     }
 
+    // Allowed fields on the user document
+    function allowedUserFields() {
+      return [
+        'tasks',
+        'habits',
+        'diaryEntries',
+        'activityLog',
+        'bestStreak',
+        'streakFreezes',
+        'favoriteQuotes',
+        'lastTaskResetDate',
+        'lastHabitResetDate',
+        'themePalette',
+        'soundEnabled',
+        'dailyXpGoal',
+        'displayName'
+      ];
+    }
+
     // Validate that a map contains only allowed keys
     function hasOnlyAllowedFields(data, fields) {
       return data is map && data.keys().hasOnly(fields);
@@ -90,25 +109,39 @@ service cloud.firestore {
       return val is map && val.size() <= maxSize;
     }
 
-    // Validate optional string field (if present, must be string within [minLen, maxLen])
+    // Validate string length bounds
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string &&
+             val.size() >= minLen &&
+             val.size() <= maxLen;
+    }
+
+    // Validate numeric range bounds
+    function isBoundedNumber(val, minVal, maxVal) {
+      return val is number &&
+             val >= minVal &&
+             val <= maxVal;
+    }
+
+    // Validate optional/nullable string field (absent, null, or string within [minLen, maxLen])
     function isValidOptionalString(data, field, minLen, maxLen) {
       return !(field in data) ||
-             (data[field] is string &&
-              data[field].size() >= minLen &&
-              data[field].size() <= maxLen);
+             data[field] == null ||
+             isBoundedString(data[field], minLen, maxLen);
     }
 
-    // Validate optional boolean field
+    // Validate optional/nullable boolean field (absent, null, or bool)
     function isValidOptionalBool(data, field) {
-      return !(field in data) || data[field] is bool;
+      return !(field in data) ||
+             data[field] == null ||
+             data[field] is bool;
     }
 
-    // Validate optional bounded number field
+    // Validate optional/nullable bounded number field (absent, null, or number within [minVal, maxVal])
     function isValidOptionalBoundedNumber(data, field, minVal, maxVal) {
       return !(field in data) ||
-             (data[field] is number &&
-              data[field] >= minVal &&
-              data[field] <= maxVal);
+             data[field] == null ||
+             isBoundedNumber(data[field], minVal, maxVal);
     }
 
     // ===============================================================
@@ -120,9 +153,7 @@ service cloud.firestore {
              task.keys().hasOnly(['id', 'title', 'completed', 'isRed']) &&
              task.keys().hasAll(['id', 'title', 'completed']) &&
              task.id is number &&
-             task.title is string &&
-             task.title.size() > 0 &&
-             task.title.size() <= 500 &&
+             isBoundedString(task.title, 1, 500) &&
              task.completed is bool &&
              isValidOptionalBool(task, 'isRed');
     }
@@ -142,16 +173,10 @@ service cloud.firestore {
              ]) &&
              habit.keys().hasAll(['id', 'title', 'streak', 'category', 'completed']) &&
              habit.id is number &&
-             habit.title is string &&
-             habit.title.size() > 0 &&
-             habit.title.size() <= 500 &&
-             habit.streak is number &&
-             habit.streak >= 0 &&
-             habit.streak <= 100000 &&
+             isBoundedString(habit.title, 1, 500) &&
+             isBoundedNumber(habit.streak, 0, 100000) &&
              isValidOptionalBoundedNumber(habit, 'bestStreak', 0, 100000) &&
-             habit.category is string &&
-             habit.category.size() > 0 &&
-             habit.category.size() <= 50 &&
+             isBoundedString(habit.category, 1, 50) &&
              habit.completed is bool &&
              isValidOptionalBool(habit, 'isActive') &&
              isValidOptionalString(habit, 'lastCompletedDate', 0, 32) &&
@@ -163,82 +188,83 @@ service cloud.firestore {
              entry.keys().hasOnly(['id', 'date', 'title', 'snippet']) &&
              entry.keys().hasAll(['id', 'date', 'title', 'snippet']) &&
              entry.id is number &&
-             entry.date is string &&
-             entry.date.size() > 0 &&
-             entry.date.size() <= 64 &&
-             entry.title is string &&
-             entry.title.size() > 0 &&
-             entry.title.size() <= 200 &&
-             entry.snippet is string &&
-             entry.snippet.size() > 0 &&
-             entry.snippet.size() <= 20000;
+             isBoundedString(entry.date, 1, 64) &&
+             isBoundedString(entry.title, 1, 200) &&
+             isBoundedString(entry.snippet, 1, 20000);
     }
 
     function isValidQuote(q) {
       return q is map &&
              q.keys().hasOnly(['quote', 'author']) &&
              q.keys().hasAll(['quote', 'author']) &&
-             q.quote is string &&
-             q.quote.size() > 0 &&
-             q.quote.size() <= 1000 &&
-             q.author is string &&
-             q.author.size() > 0 &&
-             q.author.size() <= 200;
+             isBoundedString(q.quote, 1, 1000) &&
+             isBoundedString(q.author, 1, 200);
     }
 
-    // Validate the user document (used on BOTH create and update)
+    function isValidTasksField(val) {
+      return isValidList(val, 500) &&
+             (val.size() == 0 ||
+              (isValidTask(val[0]) && isValidTask(val[val.size() - 1])));
+    }
+
+    function isValidHabitsField(val) {
+      return isValidList(val, 500) &&
+             (val.size() == 0 ||
+              (isValidHabit(val[0]) && isValidHabit(val[val.size() - 1])));
+    }
+
+    function isValidDiaryEntriesField(val) {
+      return isValidList(val, 2000) &&
+             (val.size() == 0 ||
+              (isValidDiaryEntry(val[0]) && isValidDiaryEntry(val[val.size() - 1])));
+    }
+
+    function isValidFavoriteQuotesField(val) {
+      return isValidList(val, 500) &&
+             (val.size() == 0 ||
+              (isValidQuote(val[0]) && isValidQuote(val[val.size() - 1])));
+    }
+
+    function isValidThemePaletteField(val) {
+      return val is string &&
+             val in ['naruto', 'green', 'burgundy', 'cyan'];
+    }
+
+    function isValidDailyXpGoalField(val) {
+      return val is number &&
+             val in [30, 50, 100];
+    }
+
+    // Validate all fields whose keys are present in the provided key set
+    function hasValidUserFieldsForKeys(data, keys) {
+      return (!('tasks' in keys) || ('tasks' in data && isValidTasksField(data.tasks))) &&
+             (!('habits' in keys) || ('habits' in data && isValidHabitsField(data.habits))) &&
+             (!('diaryEntries' in keys) || ('diaryEntries' in data && isValidDiaryEntriesField(data.diaryEntries))) &&
+             (!('activityLog' in keys) || ('activityLog' in data && isValidMap(data.activityLog, 3660))) &&
+             (!('bestStreak' in keys) || ('bestStreak' in data && isBoundedNumber(data.bestStreak, 0, 100000))) &&
+             (!('streakFreezes' in keys) || ('streakFreezes' in data && isBoundedNumber(data.streakFreezes, 0, 10))) &&
+             (!('favoriteQuotes' in keys) || ('favoriteQuotes' in data && isValidFavoriteQuotesField(data.favoriteQuotes))) &&
+             (!('lastTaskResetDate' in keys) || ('lastTaskResetDate' in data && isBoundedString(data.lastTaskResetDate, 1, 32))) &&
+             (!('lastHabitResetDate' in keys) || ('lastHabitResetDate' in data && isBoundedString(data.lastHabitResetDate, 1, 32))) &&
+             (!('themePalette' in keys) || ('themePalette' in data && isValidThemePaletteField(data.themePalette))) &&
+             (!('soundEnabled' in keys) || ('soundEnabled' in data && data.soundEnabled is bool)) &&
+             (!('dailyXpGoal' in keys) || ('dailyXpGoal' in data && isValidDailyXpGoalField(data.dailyXpGoal))) &&
+             (!('displayName' in keys) || ('displayName' in data && isBoundedString(data.displayName, 1, 100)));
+    }
+
+    // Validate the user document on create
     function isValidUserDocument(data) {
-      return hasOnlyAllowedFields(data, [
-               'tasks',
-               'habits',
-               'diaryEntries',
-               'activityLog',
-               'bestStreak',
-               'streakFreezes',
-               'favoriteQuotes',
-               'lastTaskResetDate',
-               'lastHabitResetDate',
-               'themePalette',
-               'soundEnabled',
-               'dailyXpGoal',
-               'displayName'
-             ]) &&
+      return hasOnlyAllowedFields(data, allowedUserFields()) &&
              data.keys().size() > 0 &&
-             (!('tasks' in data) || (
-               isValidList(data.tasks, 500) &&
-               (data.tasks.size() == 0 ||
-                (isValidTask(data.tasks[0]) && isValidTask(data.tasks[data.tasks.size() - 1])))
-             )) &&
-             (!('habits' in data) || (
-               isValidList(data.habits, 500) &&
-               (data.habits.size() == 0 ||
-                (isValidHabit(data.habits[0]) && isValidHabit(data.habits[data.habits.size() - 1])))
-             )) &&
-             (!('diaryEntries' in data) || (
-               isValidList(data.diaryEntries, 2000) &&
-               (data.diaryEntries.size() == 0 ||
-                (isValidDiaryEntry(data.diaryEntries[0]) && isValidDiaryEntry(data.diaryEntries[data.diaryEntries.size() - 1])))
-             )) &&
-             (!('activityLog' in data) || isValidMap(data.activityLog, 3660)) &&
-             isValidOptionalBoundedNumber(data, 'bestStreak', 0, 100000) &&
-             isValidOptionalBoundedNumber(data, 'streakFreezes', 0, 10) &&
-             (!('favoriteQuotes' in data) || (
-               isValidList(data.favoriteQuotes, 500) &&
-               (data.favoriteQuotes.size() == 0 ||
-                (isValidQuote(data.favoriteQuotes[0]) && isValidQuote(data.favoriteQuotes[data.favoriteQuotes.size() - 1])))
-             )) &&
-             isValidOptionalString(data, 'lastTaskResetDate', 1, 32) &&
-             isValidOptionalString(data, 'lastHabitResetDate', 1, 32) &&
-             (!('themePalette' in data) || (
-               data.themePalette is string &&
-               data.themePalette in ['naruto', 'green', 'burgundy', 'cyan']
-             )) &&
-             isValidOptionalBool(data, 'soundEnabled') &&
-             (!('dailyXpGoal' in data) || (
-               data.dailyXpGoal is number &&
-               data.dailyXpGoal in [30, 50, 100]
-             )) &&
-             isValidOptionalString(data, 'displayName', 1, 100);
+             hasValidUserFieldsForKeys(data, data.keys());
+    }
+
+    // Validate only the modified fields on update so legacy untouched fields do not block merge writes
+    function isValidUserUpdate(data, prevData) {
+      let affected = data.diff(prevData).affectedKeys();
+      return affected.hasOnly(allowedUserFields()) &&
+             affected.size() > 0 &&
+             hasValidUserFieldsForKeys(data, affected);
     }
 
     // ===============================================================
@@ -247,8 +273,7 @@ service cloud.firestore {
 
     match /users/{userId} {
       // Users can only read or delete their own document
-      allow read: if isOwner(userId);
-      allow delete: if isOwner(userId);
+      allow read, delete: if isOwner(userId);
 
       // Users can only create or update their own document when schema/bounds are valid
       allow create: if isOwner(userId) &&
@@ -257,7 +282,7 @@ service cloud.firestore {
 
       allow update: if isOwner(userId) &&
                        uidNotModified() &&
-                       isValidUserDocument(request.resource.data);
+                       isValidUserUpdate(request.resource.data, resource.data);
     }
 
     // Default deny all other collections and subcollections

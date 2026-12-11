@@ -444,3 +444,53 @@
   font-size: 0.78rem;
   color: var(--color-text-muted);
 }
+
+.sync-status-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sync-status-pill.status-synced {
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary);
+}
+
+.sync-status-pill.status-syncing,
+.sync-status-pill.status-idle {
+  background: var(--color-surface-elevated);
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+}
+
+.sync-status-pill.status-offline {
+  background: rgba(250, 204, 21, 0.16);
+  color: #FACC15;
+  border: 1px solid #FACC15;
+}
+
+.sync-status-pill.status-error {
+  background: rgba(239, 68, 68, 0.16);
+  color: #EF4444;
+  border: 1px solid #EF4444;
+}
+
+.sync-now-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.7rem 1.25rem;
+}
+
+.spin-icon {
+  animation: spinSync 1s linear infinite;
+}
+
+@keyframes spinSync {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}

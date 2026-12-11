@@ -1,5 +1,5 @@
 import { useState, useEffect, FC } from 'react';
-import { Menu, Trash2, AlertTriangle, Palette, Download, Volume2, VolumeX, Zap } from 'lucide-react';
+import { Menu, Trash2, AlertTriangle, Palette, Download, Volume2, VolumeX, Zap, Cloud, RefreshCw } from 'lucide-react';
 import { signOut, updateProfile, deleteUser, reauthenticateWithPopup } from 'firebase/auth';
 import { doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
 import { auth, db, googleProvider } from './firebase';
@@ -34,13 +34,18 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string>('');
   const {
+    user,
     themePalette: activeTheme,
     soundEnabled: soundOn,
     dailyXpGoal: xpGoal,
+    syncStatus,
+    syncErrorMessage,
+    lastSyncedAt,
     updateThemePalette,
     updateSoundEnabled,
     updateDailyXpGoal,
     updateDisplayName,
+    forceSyncNow,
   } = useUserData();
 
   const handleXpGoalChange = (goal: DailyXpGoal) => {
@@ -218,6 +223,47 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
                 </button>
               </div>
             )}
+          </GlowCard>
+
+          {/* Cloud Sync Status Card */}
+          <GlowCard className="settings-display-name-card">
+            <div className="display-name-read-mode">
+              <div className="display-name-info">
+                <span className="settings-label" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Cloud size={18} /> Cloud Sync
+                  <span className={`sync-status-pill status-${syncStatus}`}>
+                    {syncStatus === 'synced'
+                      ? 'Synced'
+                      : syncStatus === 'syncing'
+                      ? 'Syncing...'
+                      : syncStatus === 'offline'
+                      ? 'Offline'
+                      : syncStatus === 'error'
+                      ? 'Error'
+                      : 'Ready'}
+                  </span>
+                </span>
+                <span className="theme-option-desc">
+                  {syncErrorMessage
+                    ? syncErrorMessage
+                    : user?.email
+                    ? `Account: ${user.email}${lastSyncedAt ? ` • Updated ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`
+                    : 'Not signed in'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="settings-btn-primary sync-now-btn"
+                onClick={() => {
+                  playTapSound();
+                  void forceSyncNow();
+                }}
+                disabled={syncStatus === 'syncing'}
+              >
+                <RefreshCw size={16} className={syncStatus === 'syncing' ? 'spin-icon' : ''} />
+                <span>Sync</span>
+              </button>
+            </div>
           </GlowCard>
 
           {/* Theme Palette Selection Card */}

@@ -4,6 +4,8 @@ import { Task, Habit, DiaryEntry, ThemePalette } from './types';
 import { DailyXpGoal } from './gamificationUtils';
 import { Quote } from './quotes';
 
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
+
 export interface ToastState {
   id: number;
   message: string;
@@ -26,6 +28,9 @@ export interface UserDataContextValue {
   themePalette: ThemePalette;
   soundEnabled: boolean;
   dailyXpGoal: DailyXpGoal;
+  syncStatus: SyncStatus;
+  syncErrorMessage: string | null;
+  lastSyncedAt: number | null;
   toast: ToastState | null;
   dismissToast: () => void;
   showToast: (message: string, actionLabel?: string, onAction?: () => void) => void;
@@ -45,6 +50,7 @@ export interface UserDataContextValue {
   updateSoundEnabled: (enabled: boolean) => Promise<void>;
   updateDailyXpGoal: (goal: DailyXpGoal) => Promise<void>;
   updateDisplayName: (name: string) => Promise<void>;
+  forceSyncNow: () => Promise<void>;
 }
 
 export const UserDataContext = createContext<UserDataContextValue | null>(null);
