@@ -9,9 +9,12 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import { Task, Habit, DiaryEntry } from './types';
+import { Task, Habit, DiaryEntry, ThemePalette } from './types';
 import { Quote } from './quotes';
 import { UserDataContext, ToastState } from './userDataStore';
+import { applyTheme, getSavedTheme } from './themeUtils';
+import { isSoundEnabled, setSoundEnabled as persistSoundEnabled } from './soundEffects';
+import { DailyXpGoal, getDailyXpGoal, setDailyXpGoal as persistDailyXpGoal } from './gamificationUtils';
 import {
   MAX_STREAK_FREEZES,
   clearAllUserStorage,
@@ -76,6 +79,9 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const [favoriteQuotes, setFavoriteQuotes] = useState<Quote[]>(() =>
     readStorage<Quote[]>('streak7_favoriteQuotes', [])
   );
+  const [themePalette, setThemePalette] = useState<ThemePalette>(getSavedTheme);
+  const [soundEnabled, setSoundEnabledState] = useState<boolean>(isSoundEnabled);
+  const [dailyXpGoal, setDailyXpGoalState] = useState<DailyXpGoal>(getDailyXpGoal);
 
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -146,6 +152,10 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
         const localBest = readStorage<number>('streak7_bestStreak', 0);
         const localFreezes = readStorage<number>('streak7_streakFreezes', 1);
         const localQuotes = readStorage<Quote[]>('streak7_favoriteQuotes', []);
+        const currentTheme = getSavedTheme();
+        const currentSound = isSoundEnabled();
+        const currentXpGoal = getDailyXpGoal();
+        const authName = auth.currentUser?.displayName?.trim() || auth.currentUser?.email?.split('@')[0];
 
         const initialDoc: Record<string, unknown> = {
           tasks: localTasks,
@@ -155,6 +165,10 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
           bestStreak: computeBestStreak(localHabits, localBest),
           streakFreezes: localFreezes,
           favoriteQuotes: localQuotes,
+          themePalette: currentTheme,
+          soundEnabled: currentSound,
+          dailyXpGoal: currentXpGoal,
+          ...(authName ? { displayName: authName } : {}),
           lastTaskResetDate: localStorage.getItem('streak7_lastTaskResetDate') || currentToday,
           lastHabitResetDate: localStorage.getItem('streak7_lastHabitResetDate') || currentToday,
         };
@@ -292,9 +306,34 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
         writeStorage('streak7_favoriteQuotes', data.favoriteQuotes);
       }
 
+      // Cross-device Preferences (Theme, Sound, Daily XP Goal, Display Name)
+      if (
+        data.themePalette === 'naruto' ||
+        data.themePalette === 'green' ||
+        data.themePalette === 'burgundy' ||
+        data.themePalette === 'cyan'
+      ) {
+        setThemePalette(data.themePalette);
+        applyTheme(data.themePalette);
+      }
+
+      if (typeof data.soundEnabled === 'boolean') {
+        setSoundEnabledState(data.soundEnabled);
+        persistSoundEnabled(data.soundEnabled);
+      }
+
+      if (data.dailyXpGoal === 30 || data.dailyXpGoal === 50 || data.dailyXpGoal === 100) {
+        setDailyXpGoalState(data.dailyXpGoal);
+        persistDailyXpGoal(data.dailyXpGoal);
+      }
+
+      if (typeof data.displayName === 'string' && data.displayName.trim()) {
+        setUserName(data.displayName.trim());
+      }
+
       localStorage.setItem('streak7_synced_uid', uid);
 
-      if (Object.keys(patch).length > 0) {
+      if (Object.keys(patch).length > 0 && !snap.metadata.fromCache) {
         setDoc(userDocRef, patch, { merge: true }).catch(reportSyncError);
       }
     },
@@ -332,6 +371,8 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('online', handleOnline);
+    window.addEventListener('focus', forceServerSync);
+    window.addEventListener('pageshow', forceServerSync);
 
     const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
       if (unsubscribeSnapshot) {
@@ -352,6 +393,12 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
           setStoredBestStreak(0);
           setStreakFreezes(1);
           setFavoriteQuotes([]);
+          setThemePalette('green');
+          applyTheme('green');
+          setSoundEnabledState(true);
+          persistSoundEnabled(true);
+          setDailyXpGoalState(50);
+          persistDailyXpGoal(50);
         }
 
         setUserName(currentUser.displayName || currentUser.email?.split('@')[0] || 'Streak Builder');
@@ -362,6 +409,9 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
           (snap) => applyRemoteSnapshot(currentUser.uid, snap),
           (err) => reportSyncError(err)
         );
+        // Guarantee an immediate fresh server read on cold PWA/browser startup
+        lastServerFetchAt = 0;
+        forceServerSync();
       } else {
         // Signed out: reset in-memory state and clear cached user data
         const hadSyncedUid = localStorage.getItem('streak7_synced_uid');
@@ -374,6 +424,12 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
           setStoredBestStreak(0);
           setStreakFreezes(1);
           setFavoriteQuotes([]);
+          setThemePalette('green');
+          applyTheme('green');
+          setSoundEnabledState(true);
+          persistSoundEnabled(true);
+          setDailyXpGoalState(50);
+          persistDailyXpGoal(50);
         }
         setUserName('');
       }
@@ -383,6 +439,8 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('focus', forceServerSync);
+      window.removeEventListener('pageshow', forceServerSync);
       if (unsubscribeSnapshot) unsubscribeSnapshot();
       unsubscribeAuth();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -710,6 +768,43 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
     [favoriteQuotes, syncPatchToFirestore]
   );
 
+  const updateThemePalette = useCallback(
+    async (theme: ThemePalette) => {
+      setThemePalette(theme);
+      applyTheme(theme);
+      await syncPatchToFirestore({ themePalette: theme });
+    },
+    [syncPatchToFirestore]
+  );
+
+  const updateSoundEnabled = useCallback(
+    async (enabled: boolean) => {
+      setSoundEnabledState(enabled);
+      persistSoundEnabled(enabled);
+      await syncPatchToFirestore({ soundEnabled: enabled });
+    },
+    [syncPatchToFirestore]
+  );
+
+  const updateDailyXpGoal = useCallback(
+    async (goal: DailyXpGoal) => {
+      setDailyXpGoalState(goal);
+      persistDailyXpGoal(goal);
+      await syncPatchToFirestore({ dailyXpGoal: goal });
+    },
+    [syncPatchToFirestore]
+  );
+
+  const updateDisplayName = useCallback(
+    async (name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      setUserName(trimmed);
+      await syncPatchToFirestore({ displayName: trimmed });
+    },
+    [syncPatchToFirestore]
+  );
+
   const value = useMemo(
     () => ({
       user,
@@ -723,6 +818,9 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       bestStreak,
       streakFreezes,
       favoriteQuotes,
+      themePalette,
+      soundEnabled,
+      dailyXpGoal,
       toast,
       dismissToast,
       showToast,
@@ -738,6 +836,10 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       editDiaryEntry,
       deleteDiaryEntry,
       toggleFavoriteQuote,
+      updateThemePalette,
+      updateSoundEnabled,
+      updateDailyXpGoal,
+      updateDisplayName,
     }),
     [
       user,
@@ -750,6 +852,9 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       bestStreak,
       streakFreezes,
       favoriteQuotes,
+      themePalette,
+      soundEnabled,
+      dailyXpGoal,
       toast,
       dismissToast,
       showToast,
@@ -765,6 +870,10 @@ export const UserDataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       editDiaryEntry,
       deleteDiaryEntry,
       toggleFavoriteQuote,
+      updateThemePalette,
+      updateSoundEnabled,
+      updateDailyXpGoal,
+      updateDisplayName,
     ]
   );
 

@@ -6,7 +6,7 @@ import MascotBuddy from './MascotBuddy';
 import AnimatedNumber from './AnimatedNumber';
 import { XpBurstLayer, XpBurst, DayCompleteModal } from './CelebrationEffects';
 import { playCheckSound, playCelebrationSound } from './soundEffects';
-import { calculateDailyXp, getDailyXpGoal, getCurrentWeekStrip } from './gamificationUtils';
+import { calculateDailyXp, getCurrentWeekStrip } from './gamificationUtils';
 import { formatLongDate } from './appUtils';
 import './Dashboard.css';
 import { OnNavigateFn } from './types';
@@ -32,6 +32,7 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
     bestStreak,
     streakFreezes,
     favoriteQuotes,
+    dailyXpGoal,
     addTask,
     toggleTask,
     deleteTask,
@@ -135,7 +136,6 @@ const Dashboard: FC<DashboardProps> = ({ userName, onNavigate }) => {
     () => calculateDailyXp(habits, tasks, diaryEntries),
     [habits, tasks, diaryEntries]
   );
-  const dailyXpGoal = useMemo(() => getDailyXpGoal(), []);
   const weekStrip = useMemo(
     () => getCurrentWeekStrip(activityLog, completedItems),
     [activityLog, completedItems]

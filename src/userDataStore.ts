@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 import { User } from 'firebase/auth';
-import { Task, Habit, DiaryEntry } from './types';
+import { Task, Habit, DiaryEntry, ThemePalette } from './types';
+import { DailyXpGoal } from './gamificationUtils';
 import { Quote } from './quotes';
 
 export interface ToastState {
@@ -22,6 +23,9 @@ export interface UserDataContextValue {
   bestStreak: number;
   streakFreezes: number;
   favoriteQuotes: Quote[];
+  themePalette: ThemePalette;
+  soundEnabled: boolean;
+  dailyXpGoal: DailyXpGoal;
   toast: ToastState | null;
   dismissToast: () => void;
   showToast: (message: string, actionLabel?: string, onAction?: () => void) => void;
@@ -37,6 +41,10 @@ export interface UserDataContextValue {
   editDiaryEntry: (id: number, text: string) => Promise<void>;
   deleteDiaryEntry: (id: number) => Promise<void>;
   toggleFavoriteQuote: (quote: Quote) => Promise<void>;
+  updateThemePalette: (theme: ThemePalette) => Promise<void>;
+  updateSoundEnabled: (enabled: boolean) => Promise<void>;
+  updateDailyXpGoal: (goal: DailyXpGoal) => Promise<void>;
+  updateDisplayName: (name: string) => Promise<void>;
 }
 
 export const UserDataContext = createContext<UserDataContextValue | null>(null);

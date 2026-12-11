@@ -14,6 +14,9 @@ const USER_STORAGE_KEYS = [
   'streak7_lastTaskResetDate',
   'streak7_lastHabitResetDate',
   'streak7_synced_uid',
+  'streak7_theme_palette',
+  'streak7_sound_enabled',
+  'streak7_daily_xp_goal',
 ] as const;
 
 export const clearAllUserStorage = (): void => {

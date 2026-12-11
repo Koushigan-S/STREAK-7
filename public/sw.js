@@ -1,11 +1,11 @@
-const CACHE_NAME = 'streak7-pwa-v2';
+const CACHE_NAME = 'streak7-pwa-v3';
 const urlsToCache = [
   '/',
   '/index.html',
   '/manifest.json',
   '/favicon-green.png',
   '/favicon-orange.png',
-  '/creature.png'
+  '/creature.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -39,9 +39,16 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // Never intercept Firebase Hosting reserved auth/init endpoints
+  if (url.pathname.startsWith('/__/')) return;
+
+  const fetchReq =
+    request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html'
+      ? new Request(request, { cache: 'no-store' })
+      : request;
 
   event.respondWith(
-    fetch(request)
+    fetch(fetchReq)
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const responseToCache = response.clone();

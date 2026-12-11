@@ -38,6 +38,10 @@ rules_version = '2';
 //       Quote map: { quote: string (1..1000), author: string (1..200) }
 //   - lastTaskResetDate: string (optional, 1..32)
 //   - lastHabitResetDate: string (optional, 1..32)
+//   - themePalette: string (optional, 'naruto' | 'green' | 'burgundy' | 'cyan')
+//   - soundEnabled: bool (optional)
+//   - dailyXpGoal: number (optional, 30 | 50 | 100)
+//   - displayName: string (optional, 1..100)
 //
 // ===============================================================
 
@@ -193,7 +197,11 @@ service cloud.firestore {
                'streakFreezes',
                'favoriteQuotes',
                'lastTaskResetDate',
-               'lastHabitResetDate'
+               'lastHabitResetDate',
+               'themePalette',
+               'soundEnabled',
+               'dailyXpGoal',
+               'displayName'
              ]) &&
              data.keys().size() > 0 &&
              (!('tasks' in data) || (
@@ -220,7 +228,17 @@ service cloud.firestore {
                 (isValidQuote(data.favoriteQuotes[0]) && isValidQuote(data.favoriteQuotes[data.favoriteQuotes.size() - 1])))
              )) &&
              isValidOptionalString(data, 'lastTaskResetDate', 1, 32) &&
-             isValidOptionalString(data, 'lastHabitResetDate', 1, 32);
+             isValidOptionalString(data, 'lastHabitResetDate', 1, 32) &&
+             (!('themePalette' in data) || (
+               data.themePalette is string &&
+               data.themePalette in ['naruto', 'green', 'burgundy', 'cyan']
+             )) &&
+             isValidOptionalBool(data, 'soundEnabled') &&
+             (!('dailyXpGoal' in data) || (
+               data.dailyXpGoal is number &&
+               data.dailyXpGoal in [30, 50, 100]
+             )) &&
+             isValidOptionalString(data, 'displayName', 1, 100);
     }
 
     // ===============================================================

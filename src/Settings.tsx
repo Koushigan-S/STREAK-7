@@ -7,9 +7,9 @@ import Sidebar from './Sidebar';
 import GlowCard from './GlowCard';
 import './Settings.css';
 import { OnNavigateFn, ThemePalette } from './types';
-import { applyTheme, getSavedTheme } from './themeUtils';
-import { isSoundEnabled, setSoundEnabled, playCheckSound, playTapSound } from './soundEffects';
-import { DailyXpGoal, getDailyXpGoal, setDailyXpGoal } from './gamificationUtils';
+import { playCheckSound, playTapSound } from './soundEffects';
+import { DailyXpGoal } from './gamificationUtils';
+import { useUserData } from './useUserData';
 import { usePWAInstall } from './usePWAInstall';
 import { PWAInstallModal } from './PWAInstallModal';
 
@@ -33,20 +33,24 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
   const [showDeleteModal, setShowDeleteModal] = useState<boolean>(false);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string>('');
-  const [activeTheme, setActiveTheme] = useState<ThemePalette>(getSavedTheme);
-  const [soundOn, setSoundOn] = useState<boolean>(isSoundEnabled);
-  const [xpGoal, setXpGoal] = useState<DailyXpGoal>(getDailyXpGoal);
+  const {
+    themePalette: activeTheme,
+    soundEnabled: soundOn,
+    dailyXpGoal: xpGoal,
+    updateThemePalette,
+    updateSoundEnabled,
+    updateDailyXpGoal,
+    updateDisplayName,
+  } = useUserData();
 
   const handleXpGoalChange = (goal: DailyXpGoal) => {
-    setXpGoal(goal);
-    setDailyXpGoal(goal);
+    void updateDailyXpGoal(goal);
     playTapSound();
   };
 
   const handleToggleSound = () => {
     const next = !soundOn;
-    setSoundOn(next);
-    setSoundEnabled(next);
+    void updateSoundEnabled(next);
     if (next) playCheckSound();
   };
 
@@ -63,8 +67,8 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
   const avatarLetter = displayName.charAt(0).toUpperCase();
 
   const handleThemeChange = (themeKey: ThemePalette) => {
-    setActiveTheme(themeKey);
-    applyTheme(themeKey);
+    playTapSound();
+    void updateThemePalette(themeKey);
   };
 
   const handleSave = async () => {
@@ -83,6 +87,7 @@ const Settings: FC<SettingsProps> = ({ userName, onNavigate }) => {
         console.error('Failed to update profile name:', err);
       }
     }
+    await updateDisplayName(trimmed);
     onNavigate('settings', { name: trimmed });
   };
 

@@ -1,5 +1,5 @@
-import { useState, FC } from 'react';
-import { signInWithPopup } from 'firebase/auth';
+import { useState, useEffect, FC } from 'react';
+import { signInWithPopup, signInWithRedirect, getRedirectResult } from 'firebase/auth';
 import { auth, googleProvider } from './firebase';
 import GlowCard from './GlowCard';
 import './Auth.css';
@@ -13,6 +13,26 @@ export interface SignInProps {
 const SignIn: FC<SignInProps> = ({ onNavigate }) => {
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(auth)
+      .then((result) => {
+        if (!active || !result?.user) return;
+        const user = result.user;
+        onNavigate('dashboard', { name: user.displayName || user.email?.split('@')[0] || 'Streak Builder' });
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        const error = err as { code?: string; message?: string };
+        if (error.code && error.code !== 'auth/popup-closed-by-user') {
+          setErrorMsg(error.message || 'Google sign-in failed. Please try again.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [onNavigate]);
 
   const handleGoogleSignIn = async () => {
     setErrorMsg('');
@@ -30,8 +50,18 @@ const SignIn: FC<SignInProps> = ({ onNavigate }) => {
       if (error.code === 'auth/popup-closed-by-user') {
         // User intentionally closed Google login popup; no error message needed
         return;
-      } else if (error.code === 'auth/popup-blocked') {
-        setErrorMsg('The browser blocked the sign-in popup. Please allow popups for this site and try again.');
+      } else if (
+        error.code === 'auth/popup-blocked' ||
+        error.code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        // Fallback to redirect flow (common in mobile standalone PWAs)
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr: unknown) {
+          const rErr = redirectErr as { message?: string };
+          setErrorMsg(rErr.message || 'The browser blocked the sign-in popup. Please allow popups and try again.');
+        }
       } else if (error.code === 'auth/cancelled-popup-request') {
         setErrorMsg('Sign-in request was cancelled.');
       } else if (error.code === 'auth/network-request-failed') {
