@@ -22,9 +22,9 @@ export const getSavedTheme = (): ThemePalette => {
     if (saved && saved in THEME_CREATURES) {
       return saved as ThemePalette;
     }
-    return 'naruto';
+    return 'green';
   } catch {
-    return 'naruto';
+    return 'green';
   }
 };
 
@@ -39,11 +39,11 @@ export const applyTheme = (themeKey: ThemePalette): void => {
       faviconLink.rel = 'icon';
       document.head.appendChild(faviconLink);
     }
-    faviconLink.href = THEME_CREATURES[themeKey] ?? creatureOrange;
+    faviconLink.href = THEME_CREATURES[themeKey] ?? creatureGreen;
 
     const themeMeta = document.querySelector("meta[name='theme-color']") as HTMLMetaElement | null;
     if (themeMeta) {
-      themeMeta.content = THEME_META_COLORS[themeKey] ?? '#FF6B00';
+      themeMeta.content = THEME_META_COLORS[themeKey] ?? '#58CC02';
     }
   } catch (err) {
     console.error('Error applying theme:', err);
@@ -52,5 +52,5 @@ export const applyTheme = (themeKey: ThemePalette): void => {
 
 export const getCreatureImage = (): string => {
   const theme = getSavedTheme();
-  return THEME_CREATURES[theme] ?? creatureOrange;
+  return THEME_CREATURES[theme] ?? creatureGreen;
 };
